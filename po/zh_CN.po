@@ -389,6 +389,10 @@ msgstr "文件已存在"
 msgid "File context menu"
 msgstr "文件上下文菜单"
 
+#: linuxscp/src/ui/site_editor.rs
+msgid "File protocol"
+msgstr "文件协议"
+
 #: linuxscp/src/ui/key_import.rs
 msgid "Fingerprint"
 msgstr "指纹"

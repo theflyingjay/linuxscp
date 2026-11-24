@@ -375,6 +375,10 @@ msgstr ""
 msgid "File context menu"
 msgstr ""
 
+#: linuxscp/src/ui/site_editor.rs
+msgid "File protocol"
+msgstr ""
+
 #: linuxscp/src/ui/key_import.rs
 msgid "Fingerprint"
 msgstr ""

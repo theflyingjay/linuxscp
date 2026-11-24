@@ -78,6 +78,10 @@ On other distributions, install the [Flatpak](#flatpak) or
   and the config file itself can be edited right inside the site manager.
 - **Root file management** — connect and elevate with `sudo` or `su -`, WinSCP-style, without
   changing anything in `sshd_config`.
+- **SCP for servers without SFTP** — set a site's file protocol to SCP and files are
+  managed through a remote shell and moved by the server's own `scp`, WinSCP-style, with
+  the same `sudo` / `su -` elevation. It has [limits SFTP does not](#scp), the main one
+  being that transfers cannot be resumed.
 - **Robust transfers** — a queue with live progress, speed and ETA; pause, resume and cancel;
   recursive directory copies; conflict prompts (overwrite / resume / skip). Scanning and
   copying run in parallel and several files are in flight at once, so large trees start
@@ -128,6 +132,7 @@ launch). From there you can:
     itself is not modified. RSA, ECDSA and Ed25519 keys convert; DSA keys cannot be used
     because OpenSSH has dropped them.
 - Set a per-site **elevation** mode (`sudo` / `su -`) and a **remote directory** to open in.
+- Pick the **file protocol**: SFTP, or [SCP](#scp) for a server that has no SFTP subsystem.
 
 Secrets live in the OS keyring keyed by an opaque site id; `settings.json` only records
 whether a secret exists, never its value.
@@ -169,6 +174,31 @@ flowchart LR
     Ssh --> Askpass["linuxscp-askpass"]
     Askpass --> UI
 ```
+
+### SCP
+
+A site whose file protocol is SCP has no SFTP server to talk to. LinuxSCP logs in once
+(`ssh -M`, a connection that further `ssh` sessions share without logging in again) and
+opens a small pool of remote shells on it. Each shell runs a loop that reads a command,
+runs it and reports its exit status: `ls` for listings, `mv`, `rm`, `chmod` and the like
+for file management, and the server's `scp -t` / `scp -f` for the contents of files. The
+connection and its shells end with the session, or with LinuxSCP itself, however it goes
+away.
+
+Elevated sessions run the same loop under `sudo` or `su` on a PTY. Every shell has to get
+past `sudo` or `su` by itself, so their password is asked for once and kept in memory until
+the session closes; if it stops being accepted it is dropped and asked for again.
+
+SCP is there for servers that offer nothing better, and has limits SFTP does not:
+
+- The server needs `/bin/sh`, `ls` and `scp`.
+- Transfers cannot be resumed. A file that was interrupted or cancelled starts over.
+- File names containing a line break are not supported. Where the server's `ls` has no
+  `-b` option (BusyBox), names with characters it will not print show a `?` in their place
+  and cannot be opened.
+- Several files move at once only if the server allows several sessions per connection
+  (`MaxSessions` in `sshd_config`). Where it does not, everything takes turns, and with a
+  single session a file cannot be copied from one folder of the server to another.
 
 ## Building from source
 
@@ -235,12 +265,12 @@ dependencies, run `make flatpak-sources` to regenerate it — CI fails if it's s
 
 ## Development & testing
 
-Unit tests run anywhere. The end-to-end SFTP tests use a throwaway local sshd:
+Unit tests run anywhere. The end-to-end SFTP and SCP tests use a throwaway local sshd:
 
 ```bash
 cargo test                                          # unit tests
 ./scripts/test-server.sh start                      # local sshd on 127.0.0.1:2299
-cargo test -p linuxscp --test sftp_roundtrip --test connect_auth --test ppk_import -- --ignored --test-threads=1
+cargo test -p linuxscp --test sftp_roundtrip --test scp_roundtrip --test connect_auth --test ppk_import -- --ignored --test-threads=1
 ./scripts/test-server.sh stop
 ```
 

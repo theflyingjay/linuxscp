@@ -1850,6 +1850,7 @@ impl App {
         site.user = spec.user.clone();
         site.auth = spec.auth;
         site.identity_file = spec.identity_file.clone();
+        site.protocol = spec.protocol;
         site.elevation = spec.elevation;
         site.remote_dir = Some(pane.current_dir());
 

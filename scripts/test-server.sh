@@ -9,10 +9,16 @@
 #
 # Then run the integration tests:
 #   cargo test -p linuxscp --test sftp_roundtrip -- --ignored
+#
+# The same sshd also listens on 2297 and 2298, where it allows one and two
+# sessions per connection (MaxSessions): an SCP session wants more shells
+# than that, and the tests have it get by with fewer.
 set -euo pipefail
 
 TD="${LINUXSCP_TEST_DIR:-/tmp/linuxscp-test}"
 PORT=2299
+PORT_ONE_SESSION=2297
+PORT_TWO_SESSIONS=2298
 SFTP_SERVER=$(for c in /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server \
     /usr/lib/ssh/sftp-server; do [ -x "$c" ] && echo "$c" && break; done)
 
@@ -24,18 +30,24 @@ start() {
     cp "$TD/home/.ssh/id_ed25519.pub" "$TD/sshd/authorized_keys"
     chmod 700 "$TD/home/.ssh"; chmod 600 "$TD/sshd/authorized_keys"
 
+    # A test changes the password while the server runs by writing the new
+    # one to su.password next to the script, and removes the file again.
     cat > "$TD/bin/su" <<'EOS'
 #!/bin/sh
 CMD=; while [ $# -gt 0 ]; do case "$1" in -c) CMD="$2"; shift 2;; *) shift;; esac; done
+WANT=secret123; [ -f "$0.password" ] && WANT=$(cat "$0.password")
 stty -echo < /dev/tty; printf 'Password: ' > /dev/tty
 IFS= read -r pw < /dev/tty; stty echo < /dev/tty; printf '\n' > /dev/tty
-[ "$pw" = "secret123" ] || { echo "su: Authentication failure" >&2; exit 1; }
+[ "$pw" = "$WANT" ] || { echo "su: Authentication failure" >&2; exit 1; }
 exec /bin/sh -c "$CMD"
 EOS
     chmod +x "$TD/bin/su"
+    rm -f "$TD/bin/su.password"
 
     cat > "$TD/sshd/sshd_config" <<EOF
 Port $PORT
+Port $PORT_ONE_SESSION
+Port $PORT_TWO_SESSIONS
 ListenAddress 127.0.0.1
 HostKey $TD/sshd/hostkey
 AuthorizedKeysFile $TD/sshd/authorized_keys
@@ -45,6 +57,10 @@ StrictModes no
 Subsystem sftp $SFTP_SERVER
 PidFile $TD/sshd/sshd.pid
 SetEnv PATH=$TD/bin:/usr/local/bin:/usr/bin:/bin
+Match LocalPort $PORT_ONE_SESSION
+    MaxSessions 1
+Match LocalPort $PORT_TWO_SESSIONS
+    MaxSessions 2
 EOF
 
     cat > "$TD/home/.ssh/config" <<EOF

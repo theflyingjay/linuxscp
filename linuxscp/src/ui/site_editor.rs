@@ -1,6 +1,7 @@
 //! Inline editor form for a saved site: host, port, user, auth (password or
-//! key file), elevation and landing directory. Embedded in the site manager's
-//! right-hand pane (WinSCP-style) rather than shown as a separate modal.
+//! key file), file protocol, elevation and landing directory. Embedded in
+//! the site manager's right-hand pane (WinSCP-style) rather than shown as a
+//! separate modal.
 //!
 //! Picking a PuTTY `.ppk` as the key file opens the import sheet
 //! ([`super::key_import`]): OpenSSH cannot read that format, so the key is
@@ -17,7 +18,7 @@ use super::key_import;
 use linuxscp::settings::Site;
 use linuxscp::ssh::ppk;
 use linuxscp::tr;
-use linuxscp::types::{AuthMethod, Elevation};
+use linuxscp::types::{AuthMethod, Elevation, Protocol};
 
 /// What to do with the site's stored secret after editing.
 #[derive(Debug, Clone)]
@@ -49,6 +50,7 @@ pub struct SiteForm {
     /// import sheet for it.
     convert_button: gtk::Button,
     secret_row: adw::PasswordEntryRow,
+    protocol_row: adw::ComboRow,
     elevation_row: adw::ComboRow,
     dir_row: adw::EntryRow,
     key_path: RefCell<Option<String>>,
@@ -128,6 +130,11 @@ impl SiteForm {
         let session_group = adw::PreferencesGroup::builder()
             .title(tr!("Session"))
             .build();
+        let protocol_model = gtk::StringList::new(&Protocol::ALL.map(|protocol| protocol.label()));
+        let protocol_row = adw::ComboRow::builder()
+            .title(tr!("File protocol"))
+            .model(&protocol_model)
+            .build();
         let elevation_labels: Vec<String> = Elevation::ALL.iter().map(Elevation::label).collect();
         let elevation_model = gtk::StringList::new(
             &elevation_labels
@@ -142,6 +149,7 @@ impl SiteForm {
         let dir_row = adw::EntryRow::builder()
             .title(tr!("Remote directory (optional)"))
             .build();
+        session_group.add(&protocol_row);
         session_group.add(&elevation_row);
         session_group.add(&dir_row);
         root.append(&session_group);
@@ -156,6 +164,7 @@ impl SiteForm {
             key_row,
             convert_button,
             secret_row,
+            protocol_row,
             elevation_row,
             dir_row,
             key_path: RefCell::new(None),
@@ -310,6 +319,12 @@ impl SiteForm {
                 .unwrap_or(0) as u32,
         );
         self.set_key_path(site.identity_file.clone());
+        self.protocol_row.set_selected(
+            Protocol::ALL
+                .iter()
+                .position(|p| *p == site.protocol)
+                .unwrap_or(0) as u32,
+        );
         self.elevation_row.set_selected(
             Elevation::ALL
                 .iter()
@@ -370,6 +385,7 @@ impl SiteForm {
         site.port = self.port_row.text().trim().parse::<u16>().ok();
         site.auth = AuthMethod::ALL[self.auth_row.selected() as usize];
         site.identity_file = self.key_path.borrow().clone().filter(|s| !s.is_empty());
+        site.protocol = Protocol::ALL[self.protocol_row.selected() as usize];
         site.elevation = Elevation::ALL[self.elevation_row.selected() as usize];
         site.remote_dir = Some(self.dir_row.text().trim().to_string()).filter(|s| !s.is_empty());
 
