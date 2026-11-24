@@ -156,7 +156,8 @@ protocol over its pipes:
   `sftp` command.
 - **Elevated connections** allocate a remote PTY, drive the `sudo`/`su` password prompt, put
   the PTY into raw mode, and then `exec sftp-server`. From that point the PTY carries the
-  binary SFTP protocol as root.
+  binary SFTP protocol as root. That `ssh` is ended when LinuxSCP goes away, however it
+  goes: left to itself it would stay, and the root `sftp-server` with it.
 - **Prompts** (passwords, key passphrases, host-key confirmations) are routed from OpenSSH
   back into GTK dialogs through a small `SSH_ASKPASS` helper and a private unix socket.
 

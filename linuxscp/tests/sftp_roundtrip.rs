@@ -464,6 +464,102 @@ fn su_elevation_pty_flow() {
     });
 }
 
+/// Set, to the sftp-server to run, for the process that
+/// [`leave_with_an_elevated_session_open`] is meant for.
+const LEAVE: &str = "LINUXSCP_TEST_LEAVE";
+
+/// Stands in for the app going away with an elevated session open. Run by
+/// the test below in a process of its own, which it leaves without closing
+/// the session.
+#[test]
+#[ignore = "run by elevated_session_does_not_outlive_the_process"]
+fn leave_with_an_elevated_session_open() {
+    let Ok(sftp_server) = std::env::var(LEAVE) else {
+        return;
+    };
+    let rt = linuxscp::runtime::runtime();
+    rt.block_on(async {
+        let (events_tx, events_rx) = async_channel::unbounded::<Event>();
+        tokio::spawn(async move {
+            while let Ok(event) = events_rx.recv().await {
+                if let Event::Prompt(prompt) = event {
+                    let answer = if prompt.prompt.contains("password on") {
+                        "secret123"
+                    } else {
+                        "yes"
+                    };
+                    let _ = prompt.reply.send(Some(answer.into()));
+                }
+            }
+        });
+        let mut spec = test_spec();
+        spec.elevation = linuxscp::types::Elevation::Su;
+        spec.sftp_server_path = Some(sftp_server);
+        let conn = ssh::connect::connect(6, spec, events_tx)
+            .await
+            .expect("elevated connect failed");
+        sessions::register(
+            6,
+            sessions::SessionHandle::new(conn.sftp, conn.cancel, "testbox".into()),
+        );
+        assert!(fsops::exists(Backend::Remote(6), TEST_DIR).await);
+    });
+    // Nothing was closed, and nothing gets to run on the way out.
+    std::process::exit(0);
+}
+
+/// A process that goes away with an elevated session open (the app
+/// quitting, crashing, being killed) does not leave it behind. An ssh that
+/// was given a terminal does not end when its input closes, so nothing
+/// else would end it, or the sftp-server it keeps running as root.
+#[test]
+#[ignore = "requires the local test sshd from scripts/test-server.sh"]
+fn elevated_session_does_not_outlive_the_process() {
+    // An sftp-server under a name of its own, by which to tell what that
+    // process started: its ssh, which is given the name to run, and the
+    // server that then runs under it.
+    let config = std::fs::read_to_string(format!("{TEST_DIR}/sshd/sshd_config")).unwrap();
+    let real = config
+        .lines()
+        .find_map(|line| line.strip_prefix("Subsystem sftp "))
+        .expect("the test sshd has an sftp-server");
+    let name = format!("sftp-server-left-{}", std::process::id());
+    let sftp_server = format!("{TEST_DIR}/{name}");
+    std::fs::remove_file(&sftp_server).ok();
+    std::os::unix::fs::symlink(real, &sftp_server).unwrap();
+
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            "leave_with_an_elevated_session_open",
+        ])
+        .env(LEAVE, &sftp_server)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "the session was never open");
+
+    let left = || {
+        let found = std::process::Command::new("pgrep")
+            .args(["-a", "-f", &name])
+            .output()
+            .expect("running pgrep");
+        String::from_utf8_lossy(&found.stdout).into_owned()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !left().is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "left running:\n{}",
+            left()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    std::fs::remove_file(&sftp_server).ok();
+}
+
 /// Wrong su password must fail cleanly, not hang.
 #[test]
 #[ignore = "requires the local test sshd from scripts/test-server.sh"]

@@ -1272,6 +1272,10 @@ msgstr "ssh 在 SFTP 会话启动前退出（{}）"
 msgid "ssh exited during elevation ({})"
 msgstr "ssh 在提权过程中退出（{}）"
 
+#: linuxscp/src/ssh/lifeline.rs
+msgid "starting {}"
+msgstr "启动 {}"
+
 #: linuxscp/src/ssh/connect.rs
 msgid "sudo password on {}"
 msgstr "{} 的 sudo 密码"

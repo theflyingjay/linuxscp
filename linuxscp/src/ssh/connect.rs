@@ -18,6 +18,7 @@ use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio_util::sync::CancellationToken;
 
 use super::askpass::AskpassServer;
+use super::lifeline::Lifeline;
 use crate::tr;
 use crate::types::{
     AuthMethod, ConnectSpec, Elevation, Event, PromptKind, PromptRequest, SessionId,
@@ -146,6 +147,14 @@ pub async fn connect(
     let mut child = cmd
         .spawn()
         .context(tr!("spawning ssh (is OpenSSH installed?)"))?;
+    // An ssh with a pty stays when its input closes, and the sftp-server
+    // it runs as root with it. Should this program go away with the
+    // session open, the lifeline ends ssh in its place. Wherever ssh is
+    // ended here, or has ended, the lifeline goes first: see its `Drop`.
+    let lifeline = match spec.elevation {
+        Elevation::None => None,
+        Elevation::Sudo | Elevation::Su => Some(Lifeline::tie(&child)?),
+    };
     let stdin = child.stdin.take().expect("piped stdin");
     let mut stdout = child.stdout.take().expect("piped stdout");
     let mut stderr = StderrTail::spawn(child.stderr.take().expect("piped stderr"));
@@ -167,6 +176,7 @@ pub async fn connect(
         match driven {
             Ok(rest) => leftover = rest,
             Err(err) => {
+                drop(lifeline);
                 let _ = child.kill().await;
                 let detail = stderr.settled().await;
                 if detail.is_empty() {
@@ -190,6 +200,7 @@ pub async fn connect(
         result = SftpSession::new_with_config(stream, sftp_config()) => match result {
             Ok(sftp) => Arc::new(sftp),
             Err(err) => {
+                drop(lifeline);
                 let _ = child.kill().await;
                 let detail = stderr.settled().await;
                 let base = handshake_error(err, &spec.host);
@@ -201,6 +212,7 @@ pub async fn connect(
             }
         },
         status = child.wait() => {
+            drop(lifeline);
             // ssh gave up before sftp-server ever answered: wrong password,
             // LoginGraceTime, unreachable host. Its stderr says which.
             let detail = stderr.settled().await;
@@ -218,6 +230,7 @@ pub async fn connect(
             anyhow::bail!(detail);
         }
         _ = aborted.cancelled() => {
+            drop(lifeline);
             let _ = child.kill().await;
             anyhow::bail!(tr!("connection cancelled"));
         }
@@ -244,6 +257,7 @@ pub async fn connect(
         tokio::spawn(async move {
             tokio::select! {
                 status = child.wait() => {
+                    drop(lifeline);
                     if !cancel.is_cancelled() {
                         let detail = stderr.settled().await;
                         let reason = if detail.is_empty() {
@@ -255,6 +269,7 @@ pub async fn connect(
                     }
                 }
                 _ = cancel.cancelled() => {
+                    drop(lifeline);
                     let _ = sftp.close().await;
                     let _ = child.kill().await;
                 }

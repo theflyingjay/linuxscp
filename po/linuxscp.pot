@@ -1239,6 +1239,10 @@ msgstr ""
 msgid "ssh exited during elevation ({})"
 msgstr ""
 
+#: linuxscp/src/ssh/lifeline.rs
+msgid "starting {}"
+msgstr ""
+
 #: linuxscp/src/ssh/connect.rs
 msgid "sudo password on {}"
 msgstr ""
