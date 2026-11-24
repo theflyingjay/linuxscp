@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::types::{AuthMethod, ConnectSpec, Elevation};
+use crate::types::{AuthMethod, ConnectSpec, Elevation, Protocol};
 
 /// A saved connection in the site manager.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,6 +27,8 @@ pub struct Site {
     pub auth: AuthMethod,
     #[serde(default)]
     pub identity_file: Option<String>,
+    #[serde(default)]
+    pub protocol: Protocol,
     #[serde(default)]
     pub elevation: Elevation,
     #[serde(default)]
@@ -46,6 +48,7 @@ impl Site {
             user: None,
             auth: AuthMethod::Agent,
             identity_file: None,
+            protocol: Protocol::Sftp,
             elevation: Elevation::None,
             remote_dir: None,
             has_secret: false,
@@ -87,6 +90,7 @@ impl Site {
             user: self.user.clone().filter(|u| !u.is_empty()),
             auth: self.auth,
             identity_file: self.identity_file.clone().filter(|p| !p.is_empty()),
+            protocol: self.protocol,
             elevation: self.elevation,
             remote_dir: self.remote_dir.clone().filter(|d| !d.is_empty()),
             sftp_server_path: None,
@@ -820,5 +824,25 @@ mod tests {
         );
         // Nothing left to fold the second time.
         assert!(!settings.fold_legacy_bookmarks());
+    }
+
+    /// A site saved before there was a choice of file protocol loads as an
+    /// SFTP site, and the choice survives being saved and loaded.
+    #[test]
+    fn sites_without_a_protocol_are_sftp() {
+        let saved = serde_json::to_value(Site::new("prod", "example.com")).unwrap();
+        assert_eq!(saved["protocol"], "sftp");
+        let mut older = saved.clone();
+        older.as_object_mut().unwrap().remove("protocol");
+        let site: Site = serde_json::from_value(older).unwrap();
+        assert_eq!(site.protocol, Protocol::Sftp);
+        assert_eq!(site.to_spec().protocol, Protocol::Sftp);
+
+        let mut site = site;
+        site.protocol = Protocol::Scp;
+        let saved = serde_json::to_value(&site).unwrap();
+        assert_eq!(saved["protocol"], "scp");
+        let site: Site = serde_json::from_value(saved).unwrap();
+        assert_eq!(site.to_spec().protocol, Protocol::Scp);
     }
 }

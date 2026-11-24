@@ -1801,7 +1801,7 @@ impl App {
                 Ok(Ok(conn)) => {
                     sessions::register(
                         id,
-                        sessions::SessionHandle::new(conn.sftp, conn.cancel, spec.host.clone()),
+                        sessions::SessionHandle::new(conn.remote, conn.cancel, spec.host.clone()),
                     );
                     this.session_specs.borrow_mut().insert(id, spec.clone());
                     let label = match spec.elevation {

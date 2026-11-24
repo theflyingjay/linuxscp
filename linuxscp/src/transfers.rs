@@ -17,20 +17,15 @@ use std::task::{self, Poll};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use russh_sftp::client::error::Error as SftpError;
-use russh_sftp::client::fs::File as RemoteFile;
-use russh_sftp::protocol::OpenFlags;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::sync::watch;
 
-use crate::sessions::SessionHandle;
-use crate::ssh::connect::MAX_CONCURRENT_WRITES;
 use crate::tr;
 use crate::types::{
     Backend, ConflictDecision, ConflictRequest, Event, FsEntry, SessionId, TransferAction,
     TransferDirection, TransferId, TransferKind, TransferRequest, TransferSnapshot, TransferState,
 };
-use crate::{fsops, sessions};
+use crate::{fsops, remote, sessions};
 
 pub const PART_SUFFIX: &str = ".filepart";
 const CHUNK: usize = 256 * 1024;
@@ -319,6 +314,9 @@ struct Shared {
     failed: AtomicBool,
     overwrite_all: AtomicBool,
     overwrite_in_place: bool,
+    /// Both ends can start in the middle of a file, so a partial file left
+    /// by an interrupted copy can be continued instead of sent again.
+    can_resume: bool,
     skip_all: AtomicBool,
     /// Serializes conflict prompts so the user sees one dialog at a time.
     conflict_gate: tokio::sync::Mutex<()>,
@@ -471,6 +469,7 @@ impl Job {
             // Pre-answered conflict policy: skip the dialog entirely.
             overwrite_all: AtomicBool::new(request.overwrite),
             overwrite_in_place: request.overwrite_in_place,
+            can_resume: resumable(request.src_backend) && resumable(request.dst_backend),
             skip_all: AtomicBool::new(false),
             conflict_gate: tokio::sync::Mutex::new(()),
             waiting_conflicts: AtomicU32::new(0),
@@ -691,10 +690,11 @@ impl Worker {
         // refreshes also skip it so external editors keep the same inode.
         let use_part = item.size >= RESUME_THRESHOLD && !self.shared.overwrite_in_place;
         let part_path = format!("{}{}", item.dst_final, PART_SUFFIX);
+        let can_resume = self.shared.can_resume;
         let mut offset: u64 = 0;
 
         // Leftover partial from an interrupted run: silently continue it.
-        if use_part {
+        if use_part && can_resume {
             match fsops::stat(self.dst, &part_path).await {
                 Ok(part) if part.size < item.size => offset = part.size,
                 _ => {}
@@ -721,6 +721,9 @@ impl Worker {
                 .await?;
             match decision {
                 ConflictDecision::Overwrite | ConflictDecision::OverwriteAll => {}
+                // Not offered when the transfer cannot resume. Should it be
+                // answered anyway, replacing the file is the nearest thing.
+                ConflictDecision::Resume if !can_resume => {}
                 ConflictDecision::Resume => {
                     if existing.size >= item.size {
                         self.shared
@@ -754,7 +757,7 @@ impl Worker {
             &item.dst_final
         };
         let mut reader = open_read(self.src, &item.src_path, offset).await?;
-        let mut writer = match open_write(self.dst, write_path, offset).await {
+        let mut writer = match open_write(self.dst, write_path, offset, item.size).await {
             Ok(writer) => writer,
             Err(err) => {
                 reader.close().await;
@@ -779,12 +782,16 @@ impl Worker {
                     .fetch_add(n as u64, Ordering::Relaxed);
                 self.shared.emit(false).await;
             }
-            writer.shutdown().await.context(tr!("finalizing file"))?;
+            // Each end confirms that the whole file went through it: the
+            // source first, so a destination is never completed from a
+            // read that turns out to have failed.
+            reader.finish().await.context(tr!("read failed"))?;
+            writer.finish().await.context(tr!("finalizing file"))?;
             Ok(())
         }
         .await;
         // Settle both handles before surfacing the outcome (see [`Stream`]);
-        // on success the writer was already closed by its shutdown above.
+        // on success the writer was already closed when it finished above.
         reader.close().await;
         if copied.is_err() {
             writer.close().await;
@@ -876,6 +883,7 @@ impl Worker {
                 file_name: file_name.to_owned(),
                 src_size,
                 dst_size,
+                can_resume: self.shared.can_resume,
                 reply: tx,
             }))
             .await;
@@ -956,68 +964,33 @@ impl Scanner {
 }
 
 /// One endpoint of a copy. A concrete type rather than a boxed trait object
-/// so the copy loop can close a remote handle explicitly and wait for the
-/// server to confirm it. Dropping a [`RemoteFile`] closes it as well, but
-/// only by sending the request, so a job could report its outcome while the
-/// server was still working through that file's in-flight writes.
+/// so the copy loop can settle a remote file explicitly, with
+/// [`Stream::finish`] and [`Stream::close`]: just dropping one is not
+/// enough for any protocol (see [`remote::File`]).
 enum Stream {
     Local(tokio::fs::File),
-    /// Boxed: several times the size of a local file.
-    Remote(Box<Remote>),
-}
-
-/// A file on an SFTP session, together with that session.
-struct Remote {
-    file: RemoteFile,
-    /// The session the file is on. Writes are sent through it, which is
-    /// what gives them longer to be acknowledged than other requests (see
-    /// [`SessionHandle::send_write`]).
-    session: SessionHandle,
+    Remote(remote::File),
 }
 
 impl Stream {
-    /// Close a remote handle and wait for the server's reply. Best-effort:
-    /// a handle that has not settled within the grace period is left to
-    /// [`RemoteFile`]'s drop, which sends the close without waiting, so a
-    /// stalled connection can delay a worker but never wedge it.
-    async fn close(&mut self) {
-        const GRACE: Duration = Duration::from_secs(30);
-        // After a failed or cancelled copy, each `shutdown` call reports
-        // one failed in-flight write and stops there; only a call that
-        // finds none left goes on to close the handle. That makes one
-        // attempt per write that can be in flight, then the one that closes.
-        const ATTEMPTS: usize = MAX_CONCURRENT_WRITES + 1;
-        let Stream::Remote(remote) = self else {
-            return; // local files release their fd on drop
-        };
-        let file = &mut remote.file;
-        let settle = async {
-            for _ in 0..ATTEMPTS {
-                match file.shutdown().await {
-                    Ok(()) => return true,
-                    // The handle went with the session.
-                    Err(err) if session_ended(&err) => return true,
-                    Err(_) => {}
-                }
-            }
-            false
-        };
-        if !matches!(tokio::time::timeout(GRACE, settle).await, Ok(true)) {
-            tracing::debug!("remote file close was not confirmed; leaving it to drop");
+    /// Complete this end of a copy that went through all of its data; see
+    /// [`remote::File::finish`]. A local file has its buffered writes to
+    /// flush and nothing to confirm.
+    async fn finish(&mut self) -> io::Result<()> {
+        match self {
+            Stream::Local(file) => file.shutdown().await,
+            Stream::Remote(file) => file.finish().await,
         }
     }
-}
 
-/// Whether an error from a remote file means its SFTP session is over (ssh
-/// exited, or the session was closed) rather than that the server refused a
-/// request. russh-sftp reports both a request it can no longer send and one
-/// whose reply will never arrive as `UnexpectedBehavior`.
-fn session_ended(err: &io::Error) -> bool {
-    matches!(
-        err.get_ref()
-            .and_then(|inner| inner.downcast_ref::<SftpError>()),
-        Some(SftpError::UnexpectedBehavior(_))
-    )
+    /// Release a remote file after a copy, complete or not; see
+    /// [`remote::File::close`].
+    async fn close(&mut self) {
+        let Stream::Remote(file) = self else {
+            return; // local files release their fd on drop
+        };
+        file.close().await;
+    }
 }
 
 impl AsyncRead for Stream {
@@ -1028,7 +1001,7 @@ impl AsyncRead for Stream {
     ) -> Poll<io::Result<()>> {
         match &mut *self {
             Stream::Local(f) => Pin::new(f).poll_read(cx, buf),
-            Stream::Remote(remote) => Pin::new(&mut remote.file).poll_read(cx, buf),
+            Stream::Remote(f) => Pin::new(f).poll_read(cx, buf),
         }
     }
 }
@@ -1041,27 +1014,21 @@ impl AsyncWrite for Stream {
     ) -> Poll<io::Result<usize>> {
         match &mut *self {
             Stream::Local(f) => Pin::new(f).poll_write(cx, buf),
-            Stream::Remote(remote) => {
-                // A remote file's `poll_write` queues the write and returns
-                // without waiting for the server, which is all that
-                // `send_write` allows.
-                let Remote { file, session } = &mut **remote;
-                session.send_write(|| Pin::new(file).poll_write(cx, buf))
-            }
+            Stream::Remote(f) => Pin::new(f).poll_write(cx, buf),
         }
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut task::Context<'_>) -> Poll<io::Result<()>> {
         match &mut *self {
             Stream::Local(f) => Pin::new(f).poll_flush(cx),
-            Stream::Remote(remote) => Pin::new(&mut remote.file).poll_flush(cx),
+            Stream::Remote(f) => Pin::new(f).poll_flush(cx),
         }
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut task::Context<'_>) -> Poll<io::Result<()>> {
         match &mut *self {
             Stream::Local(f) => Pin::new(f).poll_shutdown(cx),
-            Stream::Remote(remote) => Pin::new(&mut remote.file).poll_shutdown(cx),
+            Stream::Remote(f) => Pin::new(f).poll_shutdown(cx),
         }
     }
 }
@@ -1079,22 +1046,20 @@ async fn open_read(backend: Backend, path: &str, offset: u64) -> anyhow::Result<
         }
         Backend::Remote(id) => {
             let session = sessions::get(id).context(tr!("session is closed"))?;
-            let mut file = session
-                .sftp
-                .open_with_flags(path.to_owned(), OpenFlags::READ)
-                .await
-                .with_context(|| tr!("opening remote {}", path))?;
-            if offset > 0 {
-                // SeekFrom::Start never touches the server, so this can't
-                // fail.
-                file.seek(SeekFrom::Start(offset)).await?;
-            }
-            Ok(Stream::Remote(Box::new(Remote { file, session })))
+            let file = session.remote.open_read(path, offset).await?;
+            Ok(Stream::Remote(file))
         }
     }
 }
 
-async fn open_write(backend: Backend, path: &str, offset: u64) -> anyhow::Result<Stream> {
+/// Open the destination of a copy. `size` is the length the file will have
+/// once the copy is complete.
+async fn open_write(
+    backend: Backend,
+    path: &str,
+    offset: u64,
+    size: u64,
+) -> anyhow::Result<Stream> {
     match backend {
         Backend::Local => {
             let mut opts = tokio::fs::OpenOptions::new();
@@ -1113,20 +1078,20 @@ async fn open_write(backend: Backend, path: &str, offset: u64) -> anyhow::Result
         }
         Backend::Remote(id) => {
             let session = sessions::get(id).context(tr!("session is closed"))?;
-            let flags = if offset == 0 {
-                OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::TRUNCATE
-            } else {
-                OpenFlags::WRITE | OpenFlags::CREATE
-            };
-            let mut file = session
-                .sftp
-                .open_with_flags(path.to_owned(), flags)
-                .await
-                .with_context(|| tr!("creating remote {}", path))?;
-            if offset > 0 {
-                file.seek(SeekFrom::Start(offset)).await?;
-            }
-            Ok(Stream::Remote(Box::new(Remote { file, session })))
+            let file = session.remote.open_write(path, offset, size).await?;
+            Ok(Stream::Remote(file))
+        }
+    }
+}
+
+/// Whether files on `backend` can be read and written from an offset. A
+/// session that is already gone counts as able: the job fails on its first
+/// request, and partial files it finds are best left for a later attempt.
+fn resumable(backend: Backend) -> bool {
+    match backend {
+        Backend::Local => true,
+        Backend::Remote(id) => {
+            sessions::get(id).is_none_or(|session| session.remote.capabilities().resume)
         }
     }
 }
@@ -1134,222 +1099,6 @@ async fn open_write(backend: Backend, path: &str, offset: u64) -> anyhow::Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ssh::connect::{REQUEST_TIMEOUT_SECS, TRANSFER_TIMEOUT_SECS};
-    use russh_sftp::client::SftpSession;
-    use tokio::io::DuplexStream;
-    use tokio::task::JoinHandle;
-    use tokio_util::sync::CancellationToken;
-
-    // SFTP packet types and status codes (draft-ietf-secsh-filexfer-02),
-    // as far as the scripted server below needs them.
-    const FXP_INIT: u8 = 1;
-    const FXP_VERSION: u8 = 2;
-    const FXP_OPEN: u8 = 3;
-    const FXP_CLOSE: u8 = 4;
-    const FXP_WRITE: u8 = 6;
-    const FXP_STAT: u8 = 17;
-    const FXP_STATUS: u8 = 101;
-    const FXP_HANDLE: u8 = 102;
-    const FX_OK: u32 = 0;
-    const FX_FAILURE: u32 = 4;
-
-    /// What the scripted server does with a write request.
-    #[derive(Clone, Copy)]
-    enum Writes {
-        /// Answer with a failure status, as a full disk would.
-        Refused,
-        /// Never answer.
-        Unanswered,
-        /// Accept it, but only after this long.
-        Late(Duration),
-    }
-
-    fn put_string(packet: &mut Vec<u8>, text: &[u8]) {
-        packet.extend_from_slice(&(text.len() as u32).to_be_bytes());
-        packet.extend_from_slice(text);
-    }
-
-    fn put_status(packet: &mut Vec<u8>, id: &[u8], code: u32) {
-        packet.push(FXP_STATUS);
-        packet.extend_from_slice(id);
-        packet.extend_from_slice(&code.to_be_bytes());
-        put_string(packet, b"status");
-        put_string(packet, b"en");
-    }
-
-    /// A minimal SFTP server on the far end of an in-memory pipe: enough of
-    /// the protocol to open a file, then treat every write to it as
-    /// `writes` says. It never answers a stat. `closes` counts the close
-    /// requests it has answered.
-    async fn serve(mut stream: DuplexStream, writes: Writes, closes: Arc<AtomicU32>) {
-        loop {
-            let Ok(len) = stream.read_u32().await else {
-                return;
-            };
-            let mut request = vec![0u8; len as usize];
-            if stream.read_exact(&mut request).await.is_err() {
-                return;
-            }
-            // Every request but INIT starts with its id.
-            let (kind, id) = (request[0], &request[1..5]);
-            let mut reply = Vec::new();
-            match kind {
-                FXP_INIT => {
-                    reply.push(FXP_VERSION);
-                    reply.extend_from_slice(&3u32.to_be_bytes());
-                }
-                FXP_OPEN => {
-                    reply.push(FXP_HANDLE);
-                    reply.extend_from_slice(id);
-                    put_string(&mut reply, b"handle");
-                }
-                FXP_WRITE => match writes {
-                    Writes::Refused => put_status(&mut reply, id, FX_FAILURE),
-                    Writes::Unanswered => continue,
-                    Writes::Late(delay) => {
-                        tokio::time::sleep(delay).await;
-                        put_status(&mut reply, id, FX_OK);
-                    }
-                },
-                FXP_STAT => continue,
-                FXP_CLOSE => {
-                    closes.fetch_add(1, Ordering::SeqCst);
-                    put_status(&mut reply, id, FX_OK);
-                }
-                _ => put_status(&mut reply, id, FX_OK),
-            }
-            let mut packet = (reply.len() as u32).to_be_bytes().to_vec();
-            packet.extend_from_slice(&reply);
-            if stream.write_all(&packet).await.is_err() {
-                return;
-            }
-        }
-    }
-
-    /// A remote file open for writing on a session with the scripted
-    /// server, set up as `connect` sets up real ones. Aborting the returned
-    /// task is the server going away.
-    async fn remote_file(writes: Writes) -> (Stream, Arc<AtomicU32>, JoinHandle<()>) {
-        let (client, server) = tokio::io::duplex(4096);
-        let closes = Arc::new(AtomicU32::new(0));
-        let server = tokio::spawn(serve(server, writes, closes.clone()));
-        let sftp = SftpSession::new_with_config(client, crate::ssh::connect::sftp_config())
-            .await
-            .expect("handshake with the scripted server");
-        sftp.set_timeout(REQUEST_TIMEOUT_SECS);
-        let file = sftp
-            .open_with_flags("file", OpenFlags::WRITE | OpenFlags::CREATE)
-            .await
-            .expect("open on the scripted server");
-        let session = SessionHandle::new(Arc::new(sftp), CancellationToken::new(), "host".into());
-        (
-            Stream::Remote(Box::new(Remote { file, session })),
-            closes,
-            server,
-        )
-    }
-
-    /// Fail a test promptly instead of sitting out the engine's timeouts.
-    async fn promptly<T>(future: impl Future<Output = T>) -> T {
-        tokio::time::timeout(Duration::from_secs(10), future)
-            .await
-            .expect("did not finish in time")
-    }
-
-    #[tokio::test]
-    async fn close_gets_past_a_full_window_of_failed_writes() {
-        let (mut stream, closes, _server) = remote_file(Writes::Refused).await;
-        // As many writes as can be in flight, every one of them refused.
-        for _ in 0..MAX_CONCURRENT_WRITES {
-            stream.write_all(b"data").await.unwrap();
-        }
-        promptly(stream.close()).await;
-        // Checked while the file is still alive: had `close` given up
-        // early, dropping the file would send the close instead.
-        assert_eq!(closes.load(Ordering::SeqCst), 1);
-    }
-
-    #[tokio::test]
-    async fn session_end_is_told_apart_from_a_refused_request() {
-        let (mut stream, _closes, _server) = remote_file(Writes::Refused).await;
-        stream.write_all(b"data").await.unwrap();
-        let refused = promptly(stream.shutdown()).await.unwrap_err();
-        assert!(!session_ended(&refused), "{refused:?}");
-
-        // A write whose reply will never come, then no session at all.
-        let (mut stream, _closes, server) = remote_file(Writes::Unanswered).await;
-        stream.write_all(b"data").await.unwrap();
-        server.abort();
-        let unanswered = promptly(stream.shutdown()).await.unwrap_err();
-        assert!(session_ended(&unanswered), "{unanswered:?}");
-        let unsendable = promptly(stream.shutdown()).await.unwrap_err();
-        assert!(session_ended(&unsendable), "{unsendable:?}");
-    }
-
-    // The two tests below run on a paused clock, which skips ahead whenever
-    // everything is waiting, so their minutes pass at once.
-
-    #[tokio::test(start_paused = true)]
-    async fn a_write_may_take_far_longer_than_other_requests_to_be_answered() {
-        // On a slow uplink a write is acknowledged once everything in
-        // flight ahead of it has crossed the link.
-        let late = Duration::from_secs(REQUEST_TIMEOUT_SECS + 60);
-        assert!(late < Duration::from_secs(TRANSFER_TIMEOUT_SECS));
-        let (mut stream, closes, _server) = remote_file(Writes::Late(late)).await;
-        let started = tokio::time::Instant::now();
-
-        stream.write_all(b"data").await.unwrap();
-        // Waits for the write to be acknowledged, then closes the file.
-        stream
-            .shutdown()
-            .await
-            .expect("the write outlasts the request timeout");
-
-        assert!(started.elapsed() >= late);
-        assert_eq!(closes.load(Ordering::SeqCst), 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn sending_a_write_leaves_other_requests_on_the_request_timeout() {
-        let (mut stream, _closes, _server) = remote_file(Writes::Unanswered).await;
-        stream.write_all(b"data").await.unwrap();
-        let Stream::Remote(remote) = &stream else {
-            unreachable!("remote_file opens a remote file");
-        };
-        let started = tokio::time::Instant::now();
-
-        let unanswered = remote.session.sftp.metadata("file").await;
-
-        assert!(
-            matches!(unanswered, Err(SftpError::Timeout)),
-            "{unanswered:?}"
-        );
-        assert_eq!(started.elapsed().as_secs(), REQUEST_TIMEOUT_SECS);
-    }
-
-    #[tokio::test]
-    async fn write_sends_on_one_session_take_turns() {
-        // Several files upload over one session at once. Were two of them
-        // sending at the same moment, the first to finish would switch the
-        // timeout back before the other had sent its write.
-        let (stream, _closes, _server) = remote_file(Writes::Unanswered).await;
-        let Stream::Remote(remote) = &stream else {
-            unreachable!("remote_file opens a remote file");
-        };
-        let session = &remote.session;
-        let second_sent = AtomicBool::new(false);
-
-        std::thread::scope(|threads| {
-            session.send_write(|| {
-                threads.spawn(|| session.send_write(|| second_sent.store(true, Ordering::SeqCst)));
-                // Ample time for the other thread to get in, if it could.
-                std::thread::sleep(Duration::from_millis(100));
-                assert!(!second_sent.load(Ordering::SeqCst));
-            });
-        });
-
-        assert!(second_sent.load(Ordering::SeqCst));
-    }
 
     #[test]
     fn session_ids_skips_local_and_dedupes() {

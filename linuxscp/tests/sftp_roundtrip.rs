@@ -66,7 +66,11 @@ fn sftp_roundtrip_with_resume() {
         answerer.abort();
         sessions::register(
             1,
-            sessions::SessionHandle::new(conn.sftp.clone(), conn.cancel.clone(), "testbox".into()),
+            sessions::SessionHandle::new(
+                conn.remote.clone(),
+                conn.cancel.clone(),
+                "testbox".into(),
+            ),
         );
         let remote = Backend::Remote(1);
 
@@ -278,7 +282,11 @@ fn remote_scan_and_copy_overlap() {
         answerer.abort();
         sessions::register(
             4,
-            sessions::SessionHandle::new(conn.sftp.clone(), conn.cancel.clone(), "testbox".into()),
+            sessions::SessionHandle::new(
+                conn.remote.clone(),
+                conn.cancel.clone(),
+                "testbox".into(),
+            ),
         );
         let remote = Backend::Remote(4);
 
@@ -404,7 +412,11 @@ fn su_elevation_pty_flow() {
             .expect("elevated connect failed");
         sessions::register(
             2,
-            sessions::SessionHandle::new(conn.sftp.clone(), conn.cancel.clone(), "testbox".into()),
+            sessions::SessionHandle::new(
+                conn.remote.clone(),
+                conn.cancel.clone(),
+                "testbox".into(),
+            ),
         );
 
         // The elevated SFTP session must be fully functional.
@@ -500,7 +512,7 @@ fn leave_with_an_elevated_session_open() {
             .expect("elevated connect failed");
         sessions::register(
             6,
-            sessions::SessionHandle::new(conn.sftp, conn.cancel, "testbox".into()),
+            sessions::SessionHandle::new(conn.remote, conn.cancel, "testbox".into()),
         );
         assert!(fsops::exists(Backend::Remote(6), TEST_DIR).await);
     });
@@ -646,7 +658,11 @@ fn cancelled_uploads_resume_on_a_usable_session() {
         answerer.abort();
         sessions::register(
             5,
-            sessions::SessionHandle::new(conn.sftp.clone(), conn.cancel.clone(), "testbox".into()),
+            sessions::SessionHandle::new(
+                conn.remote.clone(),
+                conn.cancel.clone(),
+                "testbox".into(),
+            ),
         );
         let remote = Backend::Remote(5);
 

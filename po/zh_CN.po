@@ -1160,7 +1160,7 @@ msgstr "创建 askpass 套接字目录"
 msgid "creating directory {}"
 msgstr "创建目录 {}"
 
-#: linuxscp/src/transfers.rs
+#: linuxscp/src/remote/mod.rs
 msgid "creating remote {}"
 msgstr "创建远程 {}"
 
@@ -1208,7 +1208,7 @@ msgstr "不是 PuTTY 私钥文件"
 msgid "not found"
 msgstr "未找到"
 
-#: linuxscp/src/transfers.rs
+#: linuxscp/src/remote/mod.rs
 msgid "opening remote {}"
 msgstr "打开远程 {}"
 
@@ -1248,7 +1248,7 @@ msgstr "解析远程主目录"
 msgid "root password on {}"
 msgstr "{} 的 root 密码"
 
-#: linuxscp/src/fsops.rs
+#: linuxscp/src/remote/sftp.rs
 msgid "server did not report current owner ids for {}"
 msgstr "服务器未报告 {} 的当前所有者 ID"
 

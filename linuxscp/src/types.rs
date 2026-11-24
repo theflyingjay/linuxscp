@@ -87,6 +87,30 @@ impl Backend {
     }
 }
 
+/// How the server's files are reached once ssh has logged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Protocol {
+    /// The server's SFTP subsystem.
+    #[default]
+    Sftp,
+    /// A remote shell for file management and the server's `scp` program
+    /// for file contents, for servers that offer no SFTP.
+    Scp,
+}
+
+impl Protocol {
+    pub const ALL: [Protocol; 2] = [Protocol::Sftp, Protocol::Scp];
+
+    /// The protocol's name, which is the same in every language.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Protocol::Sftp => "SFTP",
+            Protocol::Scp => "SCP",
+        }
+    }
+}
+
 /// How to become root (or another user) after connecting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -153,6 +177,8 @@ pub struct ConnectSpec {
     #[serde(default)]
     pub identity_file: Option<String>,
     #[serde(default)]
+    pub protocol: Protocol,
+    #[serde(default)]
     pub elevation: Elevation,
     /// Directory to open after connecting; defaults to the remote home.
     #[serde(default)]
@@ -181,6 +207,7 @@ impl ConnectSpec {
             user: None,
             auth: AuthMethod::Agent,
             identity_file: None,
+            protocol: Protocol::Sftp,
             elevation: Elevation::None,
             remote_dir: None,
             sftp_server_path: None,
@@ -316,6 +343,9 @@ pub struct ConflictRequest {
     pub file_name: String,
     pub src_size: u64,
     pub dst_size: u64,
+    /// Whether [`ConflictDecision::Resume`] can be offered: both ends of
+    /// the transfer have to be able to start in the middle of a file.
+    pub can_resume: bool,
     pub reply: Reply<ConflictDecision>,
 }
 

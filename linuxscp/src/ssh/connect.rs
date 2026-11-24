@@ -19,6 +19,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::askpass::AskpassServer;
 use super::lifeline::Lifeline;
+use crate::remote::Remote;
+use crate::remote::sftp::SftpRemote;
 use crate::tr;
 use crate::types::{
     AuthMethod, ConnectSpec, Elevation, Event, PromptKind, PromptRequest, SessionId,
@@ -75,9 +77,9 @@ pub(crate) const TRANSFER_TIMEOUT_SECS: u64 = 60 * 60;
 /// How long to wait for ssh's last words on stderr after it exits.
 const STDERR_SETTLE: Duration = Duration::from_millis(500);
 /// Write requests a remote file keeps in flight. With OpenSSH's 255 KiB
-/// write limit that is an upload window of up to 2 MiB per file. The
-/// transfer engine sizes its close retries from this (see
-/// `transfers::Stream::close`).
+/// write limit that is an upload window of up to 2 MiB per file. Closing
+/// such a file sizes its retries from this (see
+/// `remote::sftp::File::close`).
 pub(crate) const MAX_CONCURRENT_WRITES: usize = 8;
 
 /// SFTP client settings for a new session. How much a transfer keeps in
@@ -100,7 +102,8 @@ pub(crate) fn sftp_config() -> russh_sftp::client::Config {
 }
 
 pub struct Connection {
-    pub sftp: Arc<SftpSession>,
+    /// The server's files, over the protocol the session speaks.
+    pub remote: Arc<Remote>,
     pub initial_dir: String,
     /// Cancelling kills the ssh process and tears the session down.
     pub cancel: CancellationToken,
@@ -281,7 +284,7 @@ pub async fn connect(
     }
 
     Ok(Connection {
-        sftp,
+        remote: Arc::new(Remote::Sftp(SftpRemote::new(sftp))),
         initial_dir,
         cancel,
     })

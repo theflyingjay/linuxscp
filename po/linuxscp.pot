@@ -1127,7 +1127,7 @@ msgstr ""
 msgid "creating directory {}"
 msgstr ""
 
-#: linuxscp/src/transfers.rs
+#: linuxscp/src/remote/mod.rs
 msgid "creating remote {}"
 msgstr ""
 
@@ -1175,7 +1175,7 @@ msgstr ""
 msgid "not found"
 msgstr ""
 
-#: linuxscp/src/transfers.rs
+#: linuxscp/src/remote/mod.rs
 msgid "opening remote {}"
 msgstr ""
 
@@ -1215,7 +1215,7 @@ msgstr ""
 msgid "root password on {}"
 msgstr ""
 
-#: linuxscp/src/fsops.rs
+#: linuxscp/src/remote/sftp.rs
 msgid "server did not report current owner ids for {}"
 msgstr ""
 
