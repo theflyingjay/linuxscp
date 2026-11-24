@@ -17,6 +17,7 @@ use crate::sessions::IdNames;
 use crate::tr;
 use crate::types::FsEntry;
 
+pub mod scp;
 pub mod sftp;
 
 /// What a protocol can do beyond the operations every [`Remote`] has.
@@ -25,11 +26,15 @@ pub struct Capabilities {
     /// Files can be read and written starting at an offset, which is what
     /// continuing an interrupted transfer takes.
     pub resume: bool,
+    /// A file opened for writing has to be given exactly the number of
+    /// bytes it was opened with, so that number had better be right.
+    pub fixed_size: bool,
 }
 
 /// A connected server.
 pub enum Remote {
     Sftp(sftp::SftpRemote),
+    Scp(scp::ScpRemote),
 }
 
 /// Forward a call to whichever protocol this remote (or file) is on. Every
@@ -38,6 +43,7 @@ macro_rules! each {
     ($value:expr, $inner:ident => $call:expr) => {
         match $value {
             Self::Sftp($inner) => $call,
+            Self::Scp($inner) => $call,
         }
     };
 }
@@ -139,19 +145,53 @@ impl Remote {
     pub async fn open_read(&self, path: &str, offset: u64) -> anyhow::Result<File> {
         match self {
             Self::Sftp(remote) => remote.open_read(path, offset).await.map(File::Sftp),
+            Self::Scp(remote) => remote.open_read(path, offset).await.map(File::Scp),
         }
         .with_context(|| opening(path))
     }
 
     /// Open a file for writing, creating it if needed. Writing starts at
-    /// `offset`; at 0 whatever the file held is replaced. `_size` is the
-    /// length the file will have once the copy is complete, for protocols
-    /// that have to announce it before the first byte. SFTP is not one.
-    pub async fn open_write(&self, path: &str, offset: u64, _size: u64) -> anyhow::Result<File> {
+    /// `offset`; at 0 whatever the file held is replaced. `size` is the
+    /// length the file will have once the copy is complete, which some
+    /// protocols have to announce before the first byte (see
+    /// [`Capabilities::fixed_size`]).
+    pub async fn open_write(&self, path: &str, offset: u64, size: u64) -> anyhow::Result<File> {
         match self {
             Self::Sftp(remote) => remote.open_write(path, offset).await.map(File::Sftp),
+            Self::Scp(remote) => remote.open_write(path, offset, size).await.map(File::Scp),
         }
         .with_context(|| creating(path))
+    }
+
+    /// Open both ends of a copy from one path on this server to another:
+    /// `from` as [`Self::open_read`] would and `to` as [`Self::open_write`]
+    /// would. A protocol that needs something of the server for every open
+    /// file takes what both need in one step here, so that copies cannot
+    /// each hold half of it and wait for the other half.
+    pub async fn open_copy(
+        &self,
+        from: &str,
+        to: &str,
+        offset: u64,
+        size: u64,
+    ) -> anyhow::Result<(File, File)> {
+        match self {
+            Self::Sftp(_) => {
+                let mut reader = self.open_read(from, offset).await?;
+                match self.open_write(to, offset, size).await {
+                    Ok(writer) => Ok((reader, writer)),
+                    Err(err) => {
+                        reader.close().await;
+                        Err(err)
+                    }
+                }
+            }
+            Self::Scp(remote) => {
+                anyhow::ensure!(offset == 0, "scp cannot start in the middle of a file");
+                let (reader, writer) = remote.open_copy(from, to).await?;
+                Ok((File::Scp(reader), File::Scp(writer)))
+            }
+        }
     }
 }
 
@@ -162,9 +202,17 @@ impl Remote {
 /// [`Self::close`].
 pub enum File {
     Sftp(sftp::File),
+    Scp(scp::File),
 }
 
 impl File {
+    /// How many bytes a file opened for reading has to give, asked of the
+    /// file itself. A listing may be out of date by now, and for a symbolic
+    /// link it has the size of the link, not of what is read through it.
+    pub async fn size(&mut self) -> Option<u64> {
+        each!(self, file => file.size().await)
+    }
+
     /// Complete this end of a copy once all of its data has gone through.
     /// For a file being written this sends what is still buffered and has
     /// the server confirm the file; for a file being read it is where the

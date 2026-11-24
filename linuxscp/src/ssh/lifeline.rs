@@ -1,12 +1,13 @@
 //! Ending an ssh process that would otherwise outlive this program.
 //!
 //! An ssh that this program talks to through a pipe ends by itself when
-//! the program goes away: its input closes, and it exits. One that was
-//! given a terminal (`-tt`, for sudo and su) does not. It passes the end
-//! of its input on and stays, and with it whatever runs as root on the
-//! other side.
+//! the program goes away: its input closes, and it exits. Two kinds do
+//! not. One that was given a terminal (`-tt`, for sudo and su) passes the
+//! end of its input on and stays, and with it whatever runs as root on
+//! the other side. And the master of a shared connection (see
+//! [`super::mux`]) has no input to see closing at all.
 //!
-//! Left alone, it would hold its login open until the server hung up.
+//! Left alone, either would hold its login open until the server hung up.
 
 use std::process::Stdio;
 

@@ -4,6 +4,10 @@
 //! connections (sudo / su -) force a remote pty, drive the password prompt,
 //! switch the pty to raw mode and exec sftp-server over it — the same trick
 //! WinSCP uses, so root file management works without touching sshd config.
+//!
+//! SCP sessions are set up in [`crate::remote::scp`]. They share what any
+//! ssh process needs from here: its arguments, its last words on stderr,
+//! and getting a remote bootstrap past sudo or su.
 
 use std::pin::Pin;
 use std::process::{ExitStatus, Stdio};
@@ -16,6 +20,7 @@ use russh_sftp::client::SftpSession;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio_util::sync::CancellationToken;
+use zeroize::Zeroizing;
 
 use super::askpass::AskpassServer;
 use super::lifeline::Lifeline;
@@ -23,7 +28,7 @@ use crate::remote::Remote;
 use crate::remote::sftp::SftpRemote;
 use crate::tr;
 use crate::types::{
-    AuthMethod, ConnectSpec, Elevation, Event, PromptKind, PromptRequest, SessionId,
+    AuthMethod, ConnectSpec, Elevation, Event, PromptKind, PromptRequest, Protocol, SessionId,
 };
 
 /// A PuTTY `.ppk` handed to `ssh -i` fails with "invalid format" and then
@@ -63,7 +68,7 @@ const SU_PROMPT: &[u8] = b"Password:";
 /// only a backstop: ssh exiting (bad credentials, the server's
 /// LoginGraceTime, connection refused) or the user cancelling a prompt ends
 /// a doomed attempt right away.
-const HANDSHAKE_TIMEOUT_SECS: u64 = 300;
+pub(crate) const HANDSHAKE_TIMEOUT_SECS: u64 = 300;
 /// Per-request timeout once the session is up, counted from when a request
 /// is handed to ssh. Writes of file data are the exception: see
 /// [`TRANSFER_TIMEOUT_SECS`].
@@ -102,7 +107,7 @@ pub(crate) fn sftp_config() -> russh_sftp::client::Config {
 }
 
 pub struct Connection {
-    /// The server's files, over the protocol the session speaks.
+    /// The server's files, over the protocol the spec asked for.
     pub remote: Arc<Remote>,
     pub initial_dir: String,
     /// Cancelling kills the ssh process and tears the session down.
@@ -115,6 +120,17 @@ pub async fn connect(
     events: async_channel::Sender<Event>,
 ) -> anyhow::Result<Connection> {
     reject_ppk_identity(&spec)?;
+    match spec.protocol {
+        Protocol::Sftp => connect_sftp(id, spec, events).await,
+        Protocol::Scp => crate::remote::scp::connect(id, spec, events).await,
+    }
+}
+
+async fn connect_sftp(
+    id: SessionId,
+    spec: ConnectSpec,
+    events: async_channel::Sender<Event>,
+) -> anyhow::Result<Connection> {
     let askpass = AskpassServer::spawn(events.clone(), spec.secret.clone())?;
     let aborted = askpass.aborted();
 
@@ -167,8 +183,9 @@ pub async fn connect(
     let mut stdin = stdin;
     let mut leftover = Vec::new();
     if spec.elevation != Elevation::None {
-        let driven = drive_elevation(
+        let driven = await_ready(
             &spec,
+            None,
             &mut stdout,
             &mut stdin,
             &mut child,
@@ -177,7 +194,7 @@ pub async fn connect(
         )
         .await;
         match driven {
-            Ok(rest) => leftover = rest,
+            Ok(ready) => leftover = ready.leftover,
             Err(err) => {
                 drop(lifeline);
                 let _ = child.kill().await;
@@ -363,10 +380,17 @@ fn bootstrap_script(elevation: Elevation, server_override: Option<&str>) -> Stri
     // unprivileged outer shell before sudo/su ever runs; the escaped inner
     // quotes keep paths with spaces intact for the root shell.
     const INNER: &str = r#""stty raw -echo; printf 'LSCP_READY\n'; exec \"$P\"""#;
+    format!("{find_server}; {}", elevated_command(elevation, INNER))
+}
+
+/// The command that becomes root and has a shell there run `script`, which
+/// has to be a single word of shell syntax. The prompts it can raise are
+/// the ones [`await_ready`] answers.
+pub(crate) fn elevated_command(elevation: Elevation, script: &str) -> String {
     match elevation {
-        Elevation::Sudo => format!("{find_server}; exec sudo -p LSCP_PASS: sh -c {INNER}"),
+        Elevation::Sudo => format!("exec sudo -p LSCP_PASS: sh -c {script}"),
         // LC_ALL=C pins su's password prompt to English so we can detect it.
-        Elevation::Su => format!("{find_server}; LC_ALL=C exec su -s /bin/sh -c {INNER} - root"),
+        Elevation::Su => format!("LC_ALL=C exec su -s /bin/sh -c {script} - root"),
         Elevation::None => unreachable!(),
     }
 }
@@ -389,7 +413,7 @@ fn handshake_error(err: russh_sftp::client::error::Error, host: &str) -> anyhow:
     }
 }
 
-fn describe_exit(status: std::io::Result<ExitStatus>) -> String {
+pub(crate) fn describe_exit(status: std::io::Result<ExitStatus>) -> String {
     match status {
         Ok(status) => status.to_string(),
         Err(err) => tr!("wait failed: {}", err),
@@ -399,13 +423,13 @@ fn describe_exit(status: std::io::Result<ExitStatus>) -> String {
 /// ssh's stderr, collected in the background. It is the only place messages
 /// like "Permission denied (publickey)" show up, so it is what the user gets
 /// to see when an attempt fails.
-struct StderrTail {
+pub(crate) struct StderrTail {
     buf: Arc<Mutex<Vec<u8>>>,
     reader: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl StderrTail {
-    fn spawn(mut stderr: ChildStderr) -> Self {
+    pub(crate) fn spawn(mut stderr: ChildStderr) -> Self {
         let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
         let reader = {
             let buf = buf.clone();
@@ -436,7 +460,7 @@ impl StderrTail {
     /// killed). Waits briefly for the reader to drain what ssh wrote on its
     /// way out, so a final "Permission denied" isn't lost to the race
     /// between the exit status arriving and the pipe becoming readable.
-    async fn settled(&mut self) -> String {
+    pub(crate) async fn settled(&mut self) -> String {
         if let Some(reader) = self.reader.take() {
             let _ = tokio::time::timeout(STDERR_SETTLE, reader).await;
         }
@@ -444,32 +468,101 @@ impl StderrTail {
         let text = String::from_utf8_lossy(&buf);
         let lines: Vec<&str> = text
             .lines()
-            .filter(|l| !l.trim().is_empty() && !l.contains("Pseudo-terminal"))
+            .filter(|l| {
+                // ssh's own remarks on how a session was set up or wound
+                // down, which say nothing about why.
+                !l.trim().is_empty()
+                    && !l.contains("Pseudo-terminal")
+                    && !l.starts_with("Shared connection to ")
+            })
             .collect();
         let skip = lines.len().saturating_sub(4);
         lines[skip..].join("\n")
     }
 }
 
-/// Scan bootstrap output, answering password prompts via the UI, until the
-/// READY sentinel. Returns bytes read past the sentinel (start of SFTP data).
+/// What [`await_ready`] found on the way to the READY sentinel.
+pub(crate) struct Ready {
+    /// Bytes read past the sentinel: the start of whatever the remote side
+    /// sends once it is ready (SFTP data, or a shell's first reply).
+    pub leftover: Vec<u8>,
+    /// The password that got sudo or su to let the bootstrap through, when
+    /// they asked for one.
+    pub password: Option<Zeroizing<String>>,
+}
+
+/// ssh went away before the remote bootstrap was ready, without a prompt
+/// having been turned down: the server never ran it, or it failed there.
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub(crate) struct EndedEarly {
+    message: String,
+    /// sudo or su had been given a password by then, so it is they who
+    /// ended it, and the password may be what they did not like.
+    pub answered: bool,
+}
+
+impl EndedEarly {
+    /// The remote side never got as far as asking for anything.
+    fn unasked(message: String) -> Self {
+        Self {
+            message,
+            answered: false,
+        }
+    }
+
+    /// `what` happened, after sudo or su had printed `output`. Its last
+    /// line is often the reason ("su: Authentication failure"), and on a
+    /// pty it reaches no other place where it could be shown. `sent` is
+    /// the password they were last given, if any: should the terminal have
+    /// echoed it, the line it is on is not passed on.
+    fn after(output: &[u8], sent: Option<&str>, what: String) -> Self {
+        let output = String::from_utf8_lossy(output);
+        let echoes = |line: &str| sent.is_some_and(|sent| !sent.is_empty() && line.contains(sent));
+        let last = output
+            .lines()
+            .map(str::trim)
+            .rfind(|line| !line.is_empty())
+            .filter(|line| !echoes(line));
+        Self {
+            message: match last {
+                Some(last) => format!("{what}: {last}"),
+                None => what,
+            },
+            answered: sent.is_some(),
+        }
+    }
+}
+
+/// Scan bootstrap output until the READY sentinel. For an elevated session
+/// that means answering the password prompts of sudo or su on the way: the
+/// first with `cached` when there is one, any other through the UI.
 /// `aborted` is the askpass server's signal that the user cancelled ssh's
 /// own login prompt, which ends the attempt here too.
-async fn drive_elevation(
+pub(crate) async fn await_ready(
     spec: &ConnectSpec,
+    mut cached: Option<Zeroizing<String>>,
     stdout: &mut ChildStdout,
     stdin: &mut ChildStdin,
     child: &mut Child,
     events: &async_channel::Sender<Event>,
     aborted: &CancellationToken,
-) -> anyhow::Result<Vec<u8>> {
+) -> anyhow::Result<Ready> {
+    let elevated = spec.elevation != Elevation::None;
     let mut buf: Vec<u8> = Vec::new();
     let mut asked = 0u32;
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(120);
+    let mut password = None;
+    // sudo and su wait for someone to type a password. A plain shell has
+    // only the server to wait for, as any request has.
+    let patience = if elevated { 120 } else { REQUEST_TIMEOUT_SECS };
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(patience);
 
     loop {
         if let Some(pos) = find(&buf, READY) {
-            return Ok(buf.split_off(pos + READY.len()));
+            return Ok(Ready {
+                leftover: buf.split_off(pos + READY.len()),
+                password,
+            });
         }
         if find(&buf, NOSERVER).is_some() {
             anyhow::bail!(
@@ -477,32 +570,42 @@ async fn drive_elevation(
                  set an explicit path in the connection settings"
             );
         }
-        let wants_password = find(&buf, PASS_PROMPT).is_some() || ends_with_prompt(&buf, SU_PROMPT);
+        let wants_password =
+            elevated && (find(&buf, PASS_PROMPT).is_some() || ends_with_prompt(&buf, SU_PROMPT));
         if wants_password {
             asked += 1;
             if asked > 3 {
                 anyhow::bail!(tr!("authentication failed (too many attempts)"));
             }
-            let title = match spec.elevation {
-                Elevation::Sudo => tr!("sudo password on {}", spec.host),
-                _ => tr!("root password on {}", spec.host),
+            let answer = match cached.take() {
+                Some(answer) => answer,
+                None => {
+                    let title = match spec.elevation {
+                        Elevation::Sudo => tr!("sudo password on {}", spec.host),
+                        _ => tr!("root password on {}", spec.host),
+                    };
+                    let (tx, rx) = tokio::sync::oneshot::channel();
+                    events
+                        .send(Event::Prompt(PromptRequest {
+                            prompt: title,
+                            kind: PromptKind::Secret,
+                            reply: tx,
+                        }))
+                        .await
+                        .ok()
+                        .context(tr!("UI closed"))?;
+                    let Some(answer) = rx.await.unwrap_or(None) else {
+                        anyhow::bail!(tr!("connection cancelled"));
+                    };
+                    Zeroizing::new(answer)
+                }
             };
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            events
-                .send(Event::Prompt(PromptRequest {
-                    prompt: title,
-                    kind: PromptKind::Secret,
-                    reply: tx,
-                }))
-                .await
-                .ok()
-                .context(tr!("UI closed"))?;
-            let Some(password) = rx.await.unwrap_or(None) else {
-                anyhow::bail!(tr!("connection cancelled"));
-            };
-            stdin.write_all(password.as_bytes()).await?;
+            stdin.write_all(answer.as_bytes()).await?;
             stdin.write_all(b"\n").await?;
             stdin.flush().await?;
+            // Asked again, this one was wrong and the next answer replaces
+            // it; otherwise it is the one that worked.
+            password = Some(answer);
             buf.clear();
         }
 
@@ -510,20 +613,36 @@ async fn drive_elevation(
         let n = tokio::select! {
             n = stdout.read(&mut chunk) => n.context(tr!("reading ssh output"))?,
             _ = tokio::time::sleep_until(deadline) => {
-                anyhow::bail!(tr!("timed out waiting for elevation on {}", spec.host))
+                if elevated {
+                    anyhow::bail!(tr!("timed out waiting for elevation on {}", spec.host))
+                }
+                anyhow::bail!(tr!("timed out waiting for a shell on {}", spec.host))
             }
             status = child.wait() => {
                 if aborted.is_cancelled() {
                     anyhow::bail!(tr!("connection cancelled"));
                 }
-                anyhow::bail!(tr!("ssh exited during elevation ({})", describe_exit(status)));
+                let status = describe_exit(status);
+                return Err(if elevated {
+                    let what = tr!("ssh exited during elevation ({})", status);
+                    EndedEarly::after(&buf, password.as_deref().map(String::as_str), what)
+                } else {
+                    EndedEarly::unasked(tr!("the remote shell did not start ({})", status))
+                }
+                .into());
             }
             _ = aborted.cancelled() => {
                 anyhow::bail!(tr!("connection cancelled"));
             }
         };
         if n == 0 {
-            anyhow::bail!(tr!("connection closed during elevation"));
+            return Err(if elevated {
+                let what = tr!("connection closed during elevation");
+                EndedEarly::after(&buf, password.as_deref().map(String::as_str), what)
+            } else {
+                EndedEarly::unasked(tr!("the remote shell closed before it was ready"))
+            }
+            .into());
         }
         buf.extend_from_slice(&chunk[..n]);
         if buf.len() > 64 * 1024 {
@@ -603,6 +722,39 @@ mod tests {
         assert_eq!(find(b"xxLSCP_READY\nyy", READY), Some(2));
         assert!(ends_with_prompt(b"\r\nPassword: ", SU_PROMPT));
         assert!(!ends_with_prompt(b"Password: ok\n", SU_PROMPT));
+    }
+
+    /// What sudo or su printed last goes into the error, since nothing
+    /// else would show it; a password the terminal echoed does not.
+    #[test]
+    fn an_early_end_quotes_the_reason_but_never_the_password() {
+        let after = |output: &[u8], sent| {
+            EndedEarly::after(output, sent, "connection closed during elevation".into())
+        };
+        let said = |output: &[u8], sent| after(output, sent).to_string();
+        // Whether a password had been given is kept: it tells a server
+        // that would not start anything from sudo or su saying no.
+        assert!(after(b"", Some("hunter2")).answered);
+        assert!(!after(b"", None).answered);
+        assert!(!EndedEarly::unasked("the remote shell did not start".into()).answered);
+        assert_eq!(
+            said(b"\r\nsu: Authentication failure\r\n\r\n", Some("hunter2")),
+            "connection closed during elevation: su: Authentication failure"
+        );
+        assert_eq!(said(b"", None), "connection closed during elevation");
+        assert_eq!(
+            said(b"\r\n \r\n", None),
+            "connection closed during elevation"
+        );
+        assert_eq!(
+            said(b"Password: \r\nhunter2\r\n", Some("hunter2")),
+            "connection closed during elevation"
+        );
+        // An empty answer is in every line and hides none of them.
+        assert_eq!(
+            said(b"su: Authentication failure\r\n", Some("")),
+            "connection closed during elevation: su: Authentication failure"
+        );
     }
 
     #[test]

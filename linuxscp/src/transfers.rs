@@ -756,14 +756,13 @@ impl Worker {
         } else {
             &item.dst_final
         };
-        let mut reader = open_read(self.src, &item.src_path, offset).await?;
-        let mut writer = match open_write(self.dst, write_path, offset, item.size).await {
-            Ok(writer) => writer,
-            Err(err) => {
-                reader.close().await;
-                return Err(err);
-            }
-        };
+        let (mut reader, mut writer) = open_streams(
+            (self.src, &item.src_path),
+            (self.dst, write_path),
+            offset,
+            item.size,
+        )
+        .await?;
 
         let mut buf = vec![0u8; CHUNK];
         let copied: anyhow::Result<()> = async {
@@ -795,6 +794,10 @@ impl Worker {
         reader.close().await;
         if copied.is_err() {
             writer.close().await;
+            if use_part && !can_resume {
+                // No later attempt can continue this partial file.
+                delete_file(self.dst, &part_path).await.ok();
+            }
         }
         copied?;
 
@@ -802,23 +805,7 @@ impl Worker {
             // Overwrite semantics: the destination existed and the user
             // chose to replace it, so move it out of the rename's way.
             if dst_exists {
-                fsops::delete(
-                    self.dst,
-                    &FsEntry {
-                        name: name.clone(),
-                        path: item.dst_final.clone(),
-                        is_dir: false,
-                        is_symlink: false,
-                        size: 0,
-                        mtime: None,
-                        mode: None,
-                        owner: None,
-                        group: None,
-                        link_target: None,
-                    },
-                )
-                .await
-                .ok();
+                delete_file(self.dst, &item.dst_final).await.ok();
             }
             fsops::rename(self.dst, &part_path, &item.dst_final)
                 .await
@@ -973,6 +960,15 @@ enum Stream {
 }
 
 impl Stream {
+    /// How many bytes this source has to give, asked of the open file: see
+    /// [`remote::File::size`].
+    async fn size(&mut self) -> Option<u64> {
+        match self {
+            Stream::Local(file) => file.metadata().await.ok().map(|meta| meta.len()),
+            Stream::Remote(file) => file.size().await,
+        }
+    }
+
     /// Complete this end of a copy that went through all of its data; see
     /// [`remote::File::finish`]. A local file has its buffered writes to
     /// flush and nothing to confirm.
@@ -1084,6 +1080,36 @@ async fn open_write(
     }
 }
 
+/// Open both ends of a copy: `from` on `src` to read, `to` on `dst` to
+/// write, as [`open_read`] and [`open_write`] do.
+async fn open_streams(
+    (src, from): (Backend, &str),
+    (dst, to): (Backend, &str),
+    offset: u64,
+    size: u64,
+) -> anyhow::Result<(Stream, Stream)> {
+    // Two files on one session are for its remote to open as a pair.
+    if let (Backend::Remote(id), true) = (src, src == dst) {
+        let session = sessions::get(id).context(tr!("session is closed"))?;
+        let (reader, writer) = session.remote.open_copy(from, to, offset, size).await?;
+        return Ok((Stream::Remote(reader), Stream::Remote(writer)));
+    }
+    let mut reader = open_read(src, from, offset).await?;
+    // A destination that takes exactly the size it is told gets it from
+    // the open source rather than from the scan that listed it.
+    let size = match fixed_size(dst) {
+        true => reader.size().await.unwrap_or(size),
+        false => size,
+    };
+    match open_write(dst, to, offset, size).await {
+        Ok(writer) => Ok((reader, writer)),
+        Err(err) => {
+            reader.close().await;
+            Err(err)
+        }
+    }
+}
+
 /// Whether files on `backend` can be read and written from an offset. A
 /// session that is already gone counts as able: the job fails on its first
 /// request, and partial files it finds are best left for a later attempt.
@@ -1094,6 +1120,35 @@ fn resumable(backend: Backend) -> bool {
             sessions::get(id).is_none_or(|session| session.remote.capabilities().resume)
         }
     }
+}
+
+/// Whether a file written on `backend` has to be opened with its exact
+/// size.
+fn fixed_size(backend: Backend) -> bool {
+    match backend {
+        Backend::Local => false,
+        Backend::Remote(id) => {
+            sessions::get(id).is_some_and(|session| session.remote.capabilities().fixed_size)
+        }
+    }
+}
+
+/// Delete one file, where [`fsops::delete`] takes a listing entry and
+/// removes whatever tree it describes.
+async fn delete_file(backend: Backend, path: &str) -> anyhow::Result<()> {
+    let entry = FsEntry {
+        name: fsops::file_name(path).to_owned(),
+        path: path.to_owned(),
+        is_dir: false,
+        is_symlink: false,
+        size: 0,
+        mtime: None,
+        mode: None,
+        owner: None,
+        group: None,
+        link_target: None,
+    };
+    fsops::delete(backend, &entry).await
 }
 
 #[cfg(test)]

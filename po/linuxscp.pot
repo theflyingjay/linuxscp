@@ -1079,7 +1079,7 @@ msgstr ""
 msgid "changing permissions of {}"
 msgstr ""
 
-#: linuxscp/src/ssh/connect.rs
+#: linuxscp/src/ssh/connect.rs, linuxscp/src/ssh/mux.rs
 msgid "connection cancelled"
 msgstr ""
 
@@ -1111,6 +1111,10 @@ msgstr ""
 msgid "could not encode the OpenSSH key: {}"
 msgstr ""
 
+#: linuxscp/src/remote/scp/mod.rs
+msgid "could not make sense of what the server's ls prints"
+msgstr ""
+
 #: linuxscp/src/ssh/key_import.rs
 msgid "could not read {}: {}"
 msgstr ""
@@ -1131,6 +1135,10 @@ msgstr ""
 msgid "creating remote {}"
 msgstr ""
 
+#: linuxscp/src/ssh/mux.rs
+msgid "creating the control socket directory"
+msgstr ""
+
 #: linuxscp/src/fsops.rs, linuxscp/src/transfers.rs
 msgid "creating {}"
 msgstr ""
@@ -1141,6 +1149,10 @@ msgstr ""
 
 #: linuxscp/src/ssh/connect.rs
 msgid "establishing SFTP session"
+msgstr ""
+
+#: linuxscp/src/remote/scp/channel.rs
+msgid "file names containing a line break are not supported over SCP"
 msgstr ""
 
 #: linuxscp/src/transfers.rs
@@ -1157,6 +1169,10 @@ msgstr ""
 
 #: linuxscp/src/ssh/askpass.rs
 msgid "locating linuxscp-askpass helper"
+msgstr ""
+
+#: linuxscp/src/ssh/mux.rs
+msgid "making {} private"
 msgstr ""
 
 #: linuxscp/src/app.rs
@@ -1207,7 +1223,7 @@ msgstr ""
 msgid "renaming completed file into place"
 msgstr ""
 
-#: linuxscp/src/ssh/connect.rs
+#: linuxscp/src/remote/scp/mod.rs, linuxscp/src/ssh/connect.rs
 msgid "resolving remote home directory"
 msgstr ""
 
@@ -1215,24 +1231,36 @@ msgstr ""
 msgid "root password on {}"
 msgstr ""
 
+#: linuxscp/src/remote/scp/wire.rs
+msgid "scp could not be started on the server (exit status {})"
+msgstr ""
+
+#: linuxscp/src/remote/scp/wire.rs
+msgid "scp failed on the server (exit status {})"
+msgstr ""
+
 #: linuxscp/src/remote/sftp.rs
 msgid "server did not report current owner ids for {}"
 msgstr ""
 
-#: linuxscp/src/fsops.rs, linuxscp/src/transfers.rs
+#: linuxscp/src/fsops.rs, linuxscp/src/remote/scp/channel.rs, linuxscp/src/transfers.rs
 msgid "session is closed"
 msgstr ""
 
-#: linuxscp/src/ssh/connect.rs
+#: linuxscp/src/remote/scp/channel.rs, linuxscp/src/ssh/connect.rs, linuxscp/src/ssh/mux.rs
 msgid "spawning ssh (is OpenSSH installed?)"
 msgstr ""
 
-#: linuxscp/src/ssh/connect.rs
+#: linuxscp/src/ssh/connect.rs, linuxscp/src/ssh/mux.rs
 msgid "ssh exited ({})"
 msgstr ""
 
 #: linuxscp/src/ssh/connect.rs
 msgid "ssh exited before the SFTP session started ({})"
+msgstr ""
+
+#: linuxscp/src/ssh/mux.rs
+msgid "ssh exited before the connection was ready ({})"
 msgstr ""
 
 #: linuxscp/src/ssh/connect.rs
@@ -1247,8 +1275,16 @@ msgstr ""
 msgid "sudo password on {}"
 msgstr ""
 
+#: linuxscp/src/remote/scp/mod.rs
+msgid "the command failed on the server (exit status {})"
+msgstr ""
+
 #: linuxscp/src/ssh/key_import.rs
 msgid "the converted key did not read back correctly"
+msgstr ""
+
+#: linuxscp/src/remote/scp/wire.rs
+msgid "the file changed size while it was being copied"
 msgstr ""
 
 #: linuxscp/src/ssh/key_import.rs
@@ -1279,8 +1315,44 @@ msgstr ""
 msgid "the private key in the file does not match its public key"
 msgstr ""
 
+#: linuxscp/src/ssh/connect.rs
+msgid "the remote shell closed before it was ready"
+msgstr ""
+
+#: linuxscp/src/remote/scp/channel.rs
+msgid "the remote shell closed the connection"
+msgstr ""
+
+#: linuxscp/src/ssh/connect.rs
+msgid "the remote shell did not start ({})"
+msgstr ""
+
+#: linuxscp/src/remote/scp/wire.rs
+msgid "the server has no scp command, which the SCP protocol relies on"
+msgstr ""
+
+#: linuxscp/src/remote/scp/channel.rs
+msgid "the server runs one remote shell at a time, which is not enough to copy from one of its folders to another"
+msgstr ""
+
+#: linuxscp/src/remote/scp/channel.rs
+msgid "the server sent more than this program can make sense of"
+msgstr ""
+
+#: linuxscp/src/remote/scp/channel.rs
+msgid "the server stopped responding"
+msgstr ""
+
+#: linuxscp/src/remote/scp/wire.rs
+msgid "the server's scp did not follow the protocol"
+msgstr ""
+
 #: linuxscp/src/ssh/ppk.rs
 msgid "this is a DSA key; OpenSSH dropped DSA support, so it cannot be used from Linux — generate a new key instead"
+msgstr ""
+
+#: linuxscp/src/ssh/connect.rs
+msgid "timed out waiting for a shell on {}"
 msgstr ""
 
 #: linuxscp/src/ssh/connect.rs
@@ -1331,6 +1403,10 @@ msgstr ""
 msgid "{} Items"
 msgstr ""
 
+#: linuxscp/src/remote/scp/mod.rs
+msgid "{} already exists"
+msgstr ""
+
 #: linuxscp/src/ui/properties.rs
 msgid "{} bytes"
 msgstr ""
@@ -1339,12 +1415,24 @@ msgstr ""
 msgid "{} could not be opened; showing {} instead"
 msgstr ""
 
+#: linuxscp/src/ssh/mux.rs
+msgid "{} did not finish logging in within {} seconds"
+msgstr ""
+
 #: linuxscp/src/ui/properties.rs
 msgid "{} files"
 msgstr ""
 
 #: linuxscp/src/ssh/connect.rs
 msgid "{} is a PuTTY private key (.ppk), which OpenSSH cannot read. Open the site in the Site Manager and choose Convert… next to the key file to turn it into an OpenSSH key."
+msgstr ""
+
+#: linuxscp/src/remote/scp/wire.rs
+msgid "{} is a directory"
+msgstr ""
+
+#: linuxscp/src/remote/scp/mod.rs
+msgid "{} is not a symbolic link"
 msgstr ""
 
 #: linuxscp/src/app.rs, linuxscp/src/ui/pane.rs

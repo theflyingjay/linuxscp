@@ -77,7 +77,10 @@ impl SftpRemote {
     }
 
     pub(super) fn capabilities(&self) -> Capabilities {
-        Capabilities { resume: true }
+        Capabilities {
+            resume: true,
+            fixed_size: false,
+        }
     }
 
     pub(super) async fn read_dir(
@@ -296,6 +299,10 @@ pub struct File {
 }
 
 impl File {
+    pub(super) async fn size(&mut self) -> Option<u64> {
+        self.file.metadata().await.ok()?.size
+    }
+
     pub(super) async fn finish(&mut self) -> io::Result<()> {
         if self.writing {
             self.file.shutdown().await
