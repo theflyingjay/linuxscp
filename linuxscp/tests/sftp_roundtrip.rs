@@ -410,12 +410,19 @@ fn su_elevation_pty_flow() {
         // The elevated SFTP session must be fully functional.
         let remote = Backend::Remote(2);
         let dir = format!("{TEST_DIR}/su-elevated");
+        // A previous run's upload must not stand in for this one: an
+        // existing destination raises a conflict nobody here answers.
+        std::fs::remove_dir_all(&dir).ok();
         fsops::mkdir_all(remote, &dir).await.unwrap();
         let listing = fsops::list_dir(remote, TEST_DIR).await.unwrap();
         assert!(listing.iter().any(|e| e.name == "su-elevated"));
 
-        // Binary integrity through the raw pty: round-trip all byte values.
-        let payload: Vec<u8> = (0..=255u8).cycle().take(128 * 1024).collect();
+        // Binary integrity through the raw pty: round-trip all byte values,
+        // then the sequences ssh's client acts on when it has a pty and
+        // sees them at the start of a line (`~.` disconnects, `~~` sends a
+        // single tilde, `~B` a BREAK). Binary data can contain any of them.
+        let mut payload: Vec<u8> = (0..=255u8).cycle().take(128 * 1024).collect();
+        payload.extend_from_slice(b"\n~.dot\n~~tilde\r~Bbreak\n");
         std::fs::write(format!("{TEST_DIR}/pty-src.bin"), &payload).unwrap();
         let entry = fsops::stat(Backend::Local, &format!("{TEST_DIR}/pty-src.bin"))
             .await
@@ -446,7 +453,12 @@ fn su_elevation_pty_flow() {
             }
         }
         let uploaded = std::fs::read(format!("{dir}/pty-src.bin")).expect("upload missing");
-        assert_eq!(uploaded, payload, "pty mangled binary data");
+        assert!(
+            uploaded == payload,
+            "pty mangled binary data: {} of {} bytes arrived",
+            uploaded.len(),
+            payload.len()
+        );
 
         sessions::close(2);
     });

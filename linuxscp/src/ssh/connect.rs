@@ -129,7 +129,11 @@ pub async fn connect(
             cmd.arg("-s").arg(&spec.host).arg("sftp");
         }
         Elevation::Sudo | Elevation::Su => {
-            cmd.arg("-tt")
+            // With a pty, ssh watches what it sends for its escape
+            // character at the start of a line: `~.` disconnects and `~~`
+            // sends a single tilde. The SFTP stream is binary and can
+            // contain either, so escapes are switched off.
+            cmd.args(["-tt", "-e", "none"])
                 .arg(&spec.host)
                 .arg("--")
                 .arg(bootstrap_script(
