@@ -7,10 +7,10 @@ version = "0.6.0"
 edition = "2024"
 # ssh-key 0.7, the first release built on a curve25519-dalek without
 # RUSTSEC-2026-0620, needs Rust 1.87. Debian 13 "Trixie" ships rustc 1.85,
-# so building from source there takes a toolchain from rustup; the .deb and
-# the Flatpak are built with newer toolchains and are not affected. Keep
-# this floor in mind (and clippy MSRV-aware) before using newer language
-# features like let-chains.
+# so building from source there takes a toolchain from trixie-backports or
+# from rustup; the .deb and the Flatpak are built with newer toolchains and
+# are not affected. Keep this floor in mind (and clippy MSRV-aware) before
+# using newer language features like let-chains.
 rust-version = "1.87"
 authors = ["Jacob Petrosky <theflyingjay@gmail.com>"]
 license = "GPL-3.0-or-later"
