@@ -322,7 +322,9 @@
       <div class="card">
         <h3>Your <code>~/.ssh/config</code> just works</h3>
         <p>Aliases, <code>ProxyJump</code>, <code>ControlMaster</code>, identity files, agents and
-        hardware keys — LinuxSCP spawns your real <code>ssh</code>, so zero re-configuration.</p>
+        hardware keys — LinuxSCP spawns your real <code>ssh</code>, so zero re-configuration.
+        No SFTP on the server? Set the site to SCP: files then go through a shell and the
+        server's own <code>scp</code>, though such transfers can't resume.</p>
       </div>
       <div class="card">
         <h3>Root file management</h3>
