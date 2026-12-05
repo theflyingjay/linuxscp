@@ -13,7 +13,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use ssh_key::rand_core::OsRng;
+use ssh_key::getrandom::SysRng;
 use ssh_key::{LineEnding, PrivateKey};
 use zeroize::Zeroizing;
 
@@ -150,7 +150,7 @@ pub fn import_into(request: &ImportRequest, dir: &Path) -> Result<Imported, Impo
     let public_line = key.public_key().to_openssh().map_err(ImportError::Encode)?;
     let keep = request.protect_with_passphrase && !passphrase.is_empty();
     let pem = if keep {
-        key.encrypt(&mut OsRng, passphrase)
+        key.encrypt(&mut SysRng, passphrase)
             .map_err(ImportError::Encode)?
             .to_openssh(LineEnding::LF)
     } else {
@@ -351,7 +351,7 @@ mod tests {
         let plain = written.decrypt(PASSPHRASE).unwrap();
         let expected = reference("ed25519");
         assert_eq!(plain.key_data(), expected.key_data());
-        assert_eq!(plain.comment(), "linuxscp test ed25519");
+        assert_eq!(plain.comment().as_bytes(), b"linuxscp test ed25519");
 
         // The .pub is byte-for-byte what ssh-keygen wrote for the original.
         assert_eq!(
