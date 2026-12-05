@@ -398,18 +398,15 @@ pub struct Settings {
     pub local_bookmarks: Vec<String>,
     /// Who to become on a host picked from the `~/.ssh/config` list. A
     /// saved site keeps that choice with it; these hosts have no site, so
-    /// one preference speaks for all of them. Root through sudo until it
-    /// is changed. Applied by [`Settings::host_spec`].
-    #[serde(default = "root_via_sudo")]
+    /// one preference speaks for all of them. Yourself until it is
+    /// changed, which is how these hosts were connected to before there
+    /// was a choice. Applied by [`Settings::host_spec`].
+    #[serde(default)]
     pub host_elevation: Elevation,
 }
 
 fn enabled() -> bool {
     true
-}
-
-fn root_via_sudo() -> Elevation {
-    Elevation::Sudo
 }
 
 impl Default for Settings {
@@ -427,7 +424,7 @@ impl Default for Settings {
             language: None,
             local_start_dir: None,
             local_bookmarks: Vec::new(),
-            host_elevation: root_via_sudo(),
+            host_elevation: Elevation::None,
         }
     }
 }
@@ -846,18 +843,25 @@ mod tests {
         assert!(!settings.fold_legacy_bookmarks());
     }
 
-    /// A host from ~/.ssh/config is logged in to as root through sudo until
+    /// A host from ~/.ssh/config is connected to as yourself until
     /// Preferences says otherwise, also with settings saved before there
-    /// was such a preference. The choice survives being saved and loaded,
-    /// and is no business of saved sites.
+    /// was such a preference: nothing changes for them. A choice that was
+    /// saved is kept, survives being saved and loaded, and is no business
+    /// of saved sites.
     #[test]
-    fn config_hosts_are_root_via_sudo_until_told_otherwise() {
-        assert_eq!(Settings::default().host_elevation, Elevation::Sudo);
+    fn config_hosts_connect_as_yourself_until_told_otherwise() {
+        assert_eq!(Settings::default().host_elevation, Elevation::None);
         let older: Settings = serde_json::from_str(r#"{ "show_hidden": true }"#).unwrap();
-        assert_eq!(older.host_elevation, Elevation::Sudo);
+        assert_eq!(older.host_elevation, Elevation::None);
+        // With nothing chosen, the login is left to ssh as it always was.
+        assert_eq!(older.host_spec("web"), ConnectSpec::new("web"));
+
+        // Settings that say root via sudo go on saying so.
+        let chose_sudo: Settings = serde_json::from_str(r#"{ "host_elevation": "sudo" }"#).unwrap();
+        assert_eq!(chose_sudo.host_elevation, Elevation::Sudo);
 
         // Who to become is all that is added to what ssh is left to do.
-        let spec = older.host_spec("web");
+        let spec = chose_sudo.host_spec("web");
         assert_eq!(spec.elevation, Elevation::Sudo);
         let as_yourself = ConnectSpec {
             elevation: Elevation::None,
