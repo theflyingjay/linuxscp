@@ -1865,15 +1865,21 @@ impl App {
 
     /// Fire sound + desktop notification when a transfer finishes. Done and
     /// Failed notify (once each, since terminal states are emitted once);
-    /// running/paused/cancelled stay quiet.
+    /// running/paused/cancelled stay quiet. The editor's own jobs skip the
+    /// sound: opening a remote file and saving it are transfers underneath,
+    /// but not ones the user started.
     fn on_transfer_snapshot(self: &Rc<Self>, snapshot: &linuxscp::types::TransferSnapshot) {
         let (sound, desktop) = {
             let s = self.settings.borrow();
             (s.notify_sound, s.notify_desktop)
         };
-        let Some(plan) =
-            crate::ui::notify::completion_plan(snapshot.kind, snapshot.state, sound, desktop)
-        else {
+        let Some(plan) = crate::ui::notify::completion_plan(
+            snapshot.kind,
+            snapshot.state,
+            self.edit.owns_job(snapshot.id),
+            sound,
+            desktop,
+        ) else {
             return;
         };
         let detail = if plan.success {
@@ -1900,6 +1906,9 @@ impl App {
                     Event::Prompt(request) => prompts::show_prompt(&this.window, request),
                     Event::Conflict(request) => prompts::show_conflict(&this.window, request),
                     Event::TransferUpdate(snapshot) => {
+                        // Keep this ahead of `on_job_terminal`: it asks the
+                        // edit manager whether the job is one of its own,
+                        // and the manager forgets a job once it has ended.
                         this.on_transfer_snapshot(&snapshot);
                         // Edit downloads/uploads piggyback on the queue;
                         // the manager reacts when its jobs finish.

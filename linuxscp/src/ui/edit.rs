@@ -205,6 +205,13 @@ impl EditManager {
         );
     }
 
+    /// Whether `id` is a queue job this manager started: the download behind
+    /// opening a file, or the upload of a save. Holds until the job has
+    /// ended and [`Self::on_job_terminal`] has dealt with it.
+    pub fn owns_job(&self, id: TransferId) -> bool {
+        self.pending.borrow().contains_key(&id)
+    }
+
     /// Called by the app's event loop for every transfer snapshot; reacts
     /// once per tracked job, when it reaches a terminal state.
     pub fn on_job_terminal(self: &Rc<Self>, snapshot: &TransferSnapshot) {
