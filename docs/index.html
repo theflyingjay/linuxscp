@@ -316,8 +316,8 @@
       <div class="card">
         <h3>Dual-pane commander</h3>
         <p>Local on one side, remote on the other. <code>Tab</code> to switch, <code>F5</code> to copy,
-        drag and drop if you insist on using the mouse — and tabs along the top for as many
-        sessions as you need.</p>
+        drag and drop if you insist on using the mouse, from your file manager too — and tabs
+        along the top for as many sessions as you need.</p>
       </div>
       <div class="card">
         <h3>Your <code>~/.ssh/config</code> just works</h3>
@@ -330,6 +330,17 @@
         No <code>sshd_config</code> changes, no root logins enabled.</p>
       </div>
       <div class="card">
+        <h3>Bring your PuTTY keys</h3>
+        <p>Pick a <code>.ppk</code> from WinSCP or PuTTY as a site's key and LinuxSCP converts it
+        to an OpenSSH key in <code>~/.ssh</code>, under the same passphrase if you like. The
+        original stays untouched.</p>
+      </div>
+      <div class="card">
+        <h3>Edit files on the server</h3>
+        <p>Double-click a remote file and it opens in your text editor. Every save goes straight
+        back up, so fixing a config file is double-click, edit, save.</p>
+      </div>
+      <div class="card">
         <h3>Transfers that survive</h3>
         <p>Interrupted files stage as <code>.filepart</code> and resume from the exact byte where
         they stopped — across reconnects.</p>
@@ -338,13 +349,22 @@
         <h3>A real queue</h3>
         <p>Progress, speed and ETA; pause, resume and cancel; recursive directory copies; and
         overwrite / resume / skip prompts on conflicts. Scanning and copying run in parallel,
-        so big trees start moving instantly.</p>
+        so big trees start moving instantly. Every job shows its direction and its session,
+        and stays listed once it's done.</p>
       </div>
       <div class="card">
         <h3>Little comforts</h3>
         <p>A site manager with folders and search, "open terminal here" (locally or ssh'd into
         the host), a right-click menu with copy/paste, a properties dialog for permissions,
-        owner and group, hidden-file toggle, reconnect on drop.</p>
+        owner and group, hidden-file toggle, reconnect on drop. Plus bookmarks for local
+        folders, folder suggestions as you type a path, passwords in your keyring, and a chime
+        when a transfer finishes.</p>
+      </div>
+      <div class="card">
+        <h3>In your language</h3>
+        <p>English and 简体中文 so far. It follows your system language, or the one you pick in
+        Preferences. Want yours?
+        <a href="https://github.com/theflyingjay/linuxscp#translating">Here's how to translate it</a>.</p>
       </div>
     </div>
   </section>
@@ -366,6 +386,7 @@
       <div class="keyrow"><kbd>Ctrl+C / Ctrl+V</kbd><span>Copy and paste files</span></div>
       <div class="keyrow"><kbd>Ctrl+T</kbd><span>Open terminal here</span></div>
       <div class="keyrow"><kbd>Ctrl+L</kbd><span>Edit path</span></div>
+      <div class="keyrow"><kbd>Ctrl+D</kbd><span>Bookmarks for local folders</span></div>
     </div>
   </section>
 
@@ -406,6 +427,26 @@ cargo run -p linuxscp</pre>
 
     <h3>Flatpak</h3>
 <pre>flatpak-builder --user --install build build-aux/io.github.theflyingjay.LinuxSCP.json</pre>
+  </section>
+
+  <section id="thanks">
+    <h2>With help from</h2>
+    <div class="prose">
+      <p>LinuxSCP has had help from other people:</p>
+      <ul>
+        <li><a href="https://github.com/clbonatto">Christopher Bonatto</a> — drag and drop from
+        your file manager, tab names and site reordering, and fixes to remote editing.</li>
+        <li><a href="https://github.com/Ferenc-">Ferenc Géczi</a> — the Flatpak build that works
+        offline.</li>
+        <li><a href="https://github.com/SkyBlue0404">SkyBlue0404</a> — translation support and
+        the Simplified Chinese translation.</li>
+      </ul>
+      <p>
+        Thank you, and thanks to everyone who has reported a bug or asked for a feature. If
+        you'd like LinuxSCP in your language,
+        <a href="https://github.com/theflyingjay/linuxscp#translating">here's how to translate it</a>.
+      </p>
+    </div>
   </section>
 
   <section id="support">

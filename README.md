@@ -61,6 +61,7 @@ On other distributions, install the [Flatpak](#flatpak) or
   full dual-pane session, and the "New Session" button next to the tabs spawns the next one.
   Once there are more tabs than fit across the window, `<` `>` arrows appear to flip
   between them.
+  A tab is named after its host, or after the saved site if you turn that on in Preferences.
 - **Site manager with folders** — organize saved connections in a nested folder tree
   (WinSCP-style), created and edited entirely in-app: `~/.ssh/config` hosts on the left,
   saved sites in the middle, and the selected site's details edited inline on the right,
@@ -84,6 +85,8 @@ On other distributions, install the [Flatpak](#flatpak) or
   transferring immediately and folders full of small files aren't bottlenecked by
   per-file round trips. The queue docks under the panes and can be dragged taller or
   shorter; its height is remembered.
+  Each job shows which way it went and which session it belongs to, and a finished job
+  stays listed, with how long it took, until you remove it.
 - **Resume across disconnects** — interrupted files are staged as `.filepart` and continued
   from their offset on the next try.
 - **Full file management** — create folders, rename, delete (recursive), new symlinks, and
@@ -91,16 +94,25 @@ On other distributions, install the [Flatpak](#flatpak) or
   included). A WinSCP-style Properties dialog shows size and disk usage and edits
   permissions, owner and group — recursively when asked. Remote owners are shown by name,
   and drag and drop works between panes.
+  Files dragged in from a file manager such as Files (Nautilus) or Dolphin are copied into
+  the pane's folder, and uploaded when the pane is remote.
+- **Edit files where they are** — double-click a file to open it in your text editor. A
+  remote file is downloaded to a private temporary copy, and every save is uploaded
+  straight back, so changing a config file on a server is double-click, edit, save.
 - **Transfer notifications** — when a transfer finishes, LinuxSCP plays a success chime and
   posts a GNOME desktop notification. Both are independently toggleable in Preferences.
 - **Local folders where you want them** — choose in Preferences which folder local panes
   start in instead of your home folder, and bookmark the local folders you keep coming
   back to: the bookmark button in a local pane's toolbar, or `Ctrl+D`, lists them, and a
   click jumps there.
+- **In your language** — the interface is available in English and Simplified Chinese
+  (简体中文). It follows your system language, or the one you pick in Preferences, which
+  applies from the next start. More languages are welcome: see [Translating](#translating).
 - **Quality of life** — splash screen, "open terminal here" (local shell or `ssh` into the
   host), reconnect on drop, and remembered preferences. Typing a path in either pane
   (local or remote) drops down the matching folders as you go: `/mnt/` lists what is in
   `/mnt`, `Tab` completes the name, and a double-click or `Enter` opens the folder.
+  Typing a letter in a file list jumps to the next entry that starts with it.
 
 ## Authentication and saved sites
 
@@ -267,6 +279,60 @@ cargo test --all-targets
 so signature changes are easy to miss without `--all-targets`. Changes to `Cargo.lock`,
 `linuxscp/src/ssh/`, or the CI and release workflows get extra scrutiny; please explain
 them in the PR description.
+
+### Translating
+
+The interface is translated with gettext. The catalogs live in `po/`: `linuxscp.pot` is
+the template holding every English message, and each language has a `.po` file named
+after its locale, such as `zh_CN.po`. You need gettext's tools (`msginit`, `msgmerge`,
+`msgfmt`) and a PO editor such as Poedit or GNOME's Translation Editor; a text editor
+works too.
+
+```bash
+# Start a new language (German here; use your own locale code, for example pt_BR)
+msginit --no-translator --locale=de --input=po/linuxscp.pot --output-file=po/de.po
+
+# Or bring an existing translation up to date with the current messages
+msgmerge --update --backup=none --no-fuzzy-matching po/zh_CN.po po/linuxscp.pot
+
+# Check it: every catalog compiles and has kept its {} placeholders
+make check-po
+
+# Try it in the app without installing anything
+mkdir -p /tmp/linuxscp-l10n/de/LC_MESSAGES
+msgfmt -o /tmp/linuxscp-l10n/de/LC_MESSAGES/linuxscp.mo po/de.po
+LANGUAGE=de LINUXSCP_LOCALEDIR=/tmp/linuxscp-l10n cargo run -p linuxscp
+```
+
+Things to know:
+
+- Keep every `{}` of a message in its translation, wherever the sentence needs it: it
+  stands for a file name, a number or the like. A message left empty is shown in
+  English, so a partial translation is still useful.
+- For the last step, leave the language in Preferences on *System default*, because a
+  language picked there wins over `LANGUAGE`. `LANGUAGE` is also ignored while the
+  session's locale is `C` or `C.UTF-8`.
+- To list the language in Preferences, add it to `AVAILABLE` in `linuxscp/src/i18n.rs`,
+  and add your name to the Translation credits in `show_about` (`linuxscp/src/app.rs`).
+  If you would rather not touch Rust, send the `.po` file alone and say so in the pull
+  request.
+- Packaging needs no change: the `.deb`, the Flatpak and `make install` pick up every
+  `po/*.po`.
+
+After adding or changing text in the code, `make pot` regenerates the template.
+
+## Contributors
+
+LinuxSCP is maintained by [Jacob Petrosky](https://github.com/theflyingjay), with
+contributions from:
+
+- [Christopher Bonatto](https://github.com/clbonatto) — dropping files in from a file
+  manager, tab names and site reordering, and fixes to remote editing
+- [Ferenc Géczi](https://github.com/Ferenc-) — the offline Flatpak build
+- [SkyBlue0404](https://github.com/SkyBlue0404) — translation support and the Simplified
+  Chinese translation
+
+Thanks also to everyone who has reported a bug or asked for a feature.
 
 ## License
 
