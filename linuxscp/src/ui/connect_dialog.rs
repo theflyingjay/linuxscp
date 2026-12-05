@@ -26,6 +26,9 @@ pub struct SiteManagerHandlers {
     /// Current site tree (re-fetched after each mutation).
     pub tree: Box<dyn Fn() -> Folder>,
     pub connect: Box<dyn Fn(ConnectSpec)>,
+    /// Connect to a host from ~/.ssh/config, by its alias. Who to log in
+    /// as there is a preference, so the dialog has nothing to ask.
+    pub connect_host: Box<dyn Fn(String)>,
     /// Save a new or edited site under the given parent folder id.
     pub save_site: Box<dyn Fn(Site, SecretUpdate, String)>,
     pub delete_site: Box<dyn Fn(String)>,
@@ -836,9 +839,8 @@ fn build_hosts_column(
             let Some(host) = hosts.borrow().get(row.index() as usize).cloned() else {
                 return;
             };
-            let spec = ConnectSpec::new(host.alias);
             dialog.close();
-            (handlers.connect)(spec);
+            (handlers.connect_host)(host.alias);
         });
     }
     let scroller = gtk::ScrolledWindow::builder()

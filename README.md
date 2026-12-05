@@ -78,7 +78,8 @@ On other distributions, install the [Flatpak](#flatpak) or
   `ControlMaster`, `IdentityFile`, agent and FIDO/hardware keys) by using your real `ssh` —
   and the config file itself can be edited right inside the site manager.
 - **Root file management** — connect and elevate with `sudo` or `su -`, WinSCP-style, without
-  changing anything in `sshd_config`.
+  changing anything in `sshd_config`. Hosts from `~/.ssh/config` open as root via `sudo`
+  unless Preferences says otherwise.
 - **SCP for servers without SFTP** — set a site's file protocol to SCP and files are
   managed through a remote shell and moved by the server's own `scp`, WinSCP-style, with
   the same `sudo` / `su -` elevation. It has [limits SFTP does not](#scp), the main one
@@ -132,6 +133,9 @@ launch). From there you can:
   list immediately and is edited in the details panel on the right, WinSCP-style.
 - **Search** across everything at once: saved sites, folders, and `~/.ssh/config` hosts.
 - **Edit `~/.ssh/config`** in-app; the host list reloads on save.
+- Connect to a `~/.ssh/config` host with one click. It is logged in to as **root via
+  `sudo`** unless **Login as** in Preferences says otherwise; that one setting (yourself,
+  `sudo` or `su -`) covers all of these hosts. A saved site has its own.
 - Choose how to authenticate:
   - **SSH agent / default keys** — defer to your agent and `~/.ssh/config` (the default).
   - **Password** — typed each time, or saved to the keyring and auto-filled.
