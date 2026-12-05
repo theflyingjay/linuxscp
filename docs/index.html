@@ -392,7 +392,7 @@
 
     <h3>Or build the .deb yourself</h3>
 <pre><span class="c"># dependencies (plus a Rust toolchain)</span>
-sudo apt install libgtk-4-dev libadwaita-1-dev build-essential
+sudo apt install libgtk-4-dev libadwaita-1-dev libsecret-1-dev gettext build-essential
 
 git clone https://github.com/theflyingjay/linuxscp.git
 cd linuxscp
@@ -400,8 +400,8 @@ make deb
 sudo apt install ./target/deb/linuxscp_*_amd64.deb</pre>
 
     <h3>Run from source (any distro)</h3>
-<pre><span class="c"># Fedora: sudo dnf install gtk4-devel libadwaita-devel</span>
-<span class="c"># Arch:   sudo pacman -S gtk4 libadwaita</span>
+<pre><span class="c"># Fedora: sudo dnf install gtk4-devel libadwaita-devel libsecret-devel</span>
+<span class="c"># Arch:   sudo pacman -S gtk4 libadwaita libsecret</span>
 cargo run -p linuxscp</pre>
 
     <h3>Flatpak</h3>
