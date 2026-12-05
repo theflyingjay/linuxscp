@@ -3,7 +3,7 @@ resolver = "3"
 members = ["linuxscp", "linuxscp-askpass"]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 # ssh-key 0.7, the first release built on a curve25519-dalek without
 # RUSTSEC-2026-0620, needs Rust 1.87. Debian 13 "Trixie" ships rustc 1.85,

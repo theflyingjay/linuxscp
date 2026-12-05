@@ -43,6 +43,21 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.7.0" date="2026-12-05">
+      <description>
+        <ul>
+          <li>Find and Replace, Go to Line and an unsaved-changes prompt in the SSH config editor (#36)</li>
+          <li>Login as preference for ~/.ssh/config hosts (#35)</li>
+          <li>No completion chime when the editor opens or saves a file (#34)</li>
+          <li>Keep an unsaved New site draft through a search or a new folder (#33)</li>
+          <li>Add SCP as a file protocol for servers without SFTP (#28)</li>
+          <li>Update ssh-key to 0.7 for RUSTSEC-2026-0620 (needs Rust 1.87) (#31)</li>
+          <li>Credit SkyBlue0404 as a developer in the About dialog (#30)</li>
+          <li>Update the README and website: languages, contributors, new features (#32)</li>
+          <li>List gettext and libsecret in the build instructions (#29)</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.0" date="2026-11-24">
       <description>
         <ul>
