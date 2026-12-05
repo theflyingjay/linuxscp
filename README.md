@@ -202,6 +202,11 @@ cargo build --workspace
 cargo run -p linuxscp
 ```
 
+The Rust toolchain has to be 1.87 or newer. Debian 13 packages 1.85, so on Debian 13 take
+Rust from [backports](https://backports.debian.org/Instructions/)
+(`sudo apt install -t trixie-backports rustc cargo`) or install it with
+[rustup](https://rustup.rs).
+
 Install system-wide (binary, desktop file, icon, metainfo):
 
 ```bash

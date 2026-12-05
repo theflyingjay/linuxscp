@@ -21,6 +21,7 @@ use hmac::digest::KeyInit;
 use hmac::{Hmac, Mac};
 use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
+use ssh_key::encoding::Decoder;
 use ssh_key::private::{Ed25519Keypair, KeypairData, RsaKeypair, RsaPrivateKey};
 use ssh_key::public::KeyData;
 use ssh_key::{EcdsaCurve, HashAlg, Mpint, PrivateKey, PublicKey};
@@ -133,7 +134,10 @@ impl PpkInfo {
     pub fn key_type(&self) -> String {
         match self.public_key.key_data() {
             KeyData::Rsa(rsa) => {
-                let bytes = rsa.n.as_positive_bytes().unwrap_or(rsa.n.as_bytes());
+                // Counted to the bit, as `ssh-keygen -l` does; ssh-key's own
+                // `key_size()` rounds up to whole bytes. The modulus comes
+                // without leading zero bytes.
+                let bytes = rsa.n().as_bytes();
                 let bits =
                     bytes.len() * 8 - bytes.first().map_or(0, |b| b.leading_zeros() as usize);
                 format!("RSA {bits}")
@@ -583,7 +587,7 @@ impl<'a> WireReader<'a> {
     }
 
     fn mpint(&mut self) -> Result<Mpint, PpkError> {
-        Mpint::from_positive_bytes(self.string()?).map_err(PpkError::Key)
+        Mpint::from_bytes(self.string()?).map_err(|err| PpkError::Key(err.into()))
     }
 }
 
@@ -604,10 +608,10 @@ fn keypair_from_blob(public: &KeyData, blob: &[u8]) -> Result<KeypairData, PpkEr
             let p = reader.mpint()?;
             let q = reader.mpint()?;
             let iqmp = reader.mpint()?;
-            Ok(KeypairData::Rsa(RsaKeypair {
-                public: rsa.clone(),
-                private: RsaPrivateKey { d, iqmp, p, q },
-            }))
+            let private = RsaPrivateKey::new(d, iqmp, p, q).map_err(PpkError::Key)?;
+            RsaKeypair::new(rsa.clone(), private)
+                .map(KeypairData::Rsa)
+                .map_err(PpkError::Key)
         }
         // One mpint: the private scalar. ssh-key wants it as a fixed-size
         // field element, so normalise the length and let it decode the
@@ -628,7 +632,9 @@ fn keypair_from_blob(public: &KeyData, blob: &[u8]) -> Result<KeypairData, PpkEr
             put_string(&mut encoded, ec.curve().as_str().as_bytes());
             put_string(&mut encoded, ec.as_sec1_bytes());
             put_string(&mut encoded, &padded);
-            KeypairData::decode_as(&mut encoded.as_slice(), ec.algorithm()).map_err(PpkError::Key)
+            let mut decoder =
+                Decoder::from_bytes(encoded.as_slice()).map_err(|err| PpkError::Key(err.into()))?;
+            KeypairData::decode_as(&mut decoder, ec.algorithm()).map_err(PpkError::Key)
         }
         // The 32-byte seed, stored little-endian as an unsigned integer —
         // which is simply the seed bytes in order. Old PuTTY versions
@@ -751,7 +757,10 @@ mod tests {
         assert_eq!(info.algorithm, "ssh-ed25519");
         assert_eq!(info.comment, "linuxscp test ed25519");
         assert_eq!(info.key_type(), "Ed25519");
-        assert_eq!(info.public_key.comment(), "linuxscp test ed25519");
+        assert_eq!(
+            info.public_key.comment().as_bytes(),
+            b"linuxscp test ed25519"
+        );
         let expected = reference("ed25519")
             .public_key()
             .fingerprint(HashAlg::Sha256)
@@ -828,7 +837,11 @@ mod tests {
                 let bytes = fixture(file);
                 let key = decrypt(&bytes, PASSPHRASE).unwrap_or_else(|e| panic!("{file}: {e}"));
                 assert_eq!(key.key_data(), expected.key_data(), "{file}");
-                assert_eq!(key.comment(), format!("linuxscp test {kind}"), "{file}");
+                assert_eq!(
+                    key.comment().as_bytes(),
+                    format!("linuxscp test {kind}").as_bytes(),
+                    "{file}"
+                );
                 assert!(!key.is_encrypted(), "{file}");
                 assert_eq!(
                     key.public_key().key_data(),
@@ -1026,7 +1039,7 @@ mod tests {
         );
         let key = decrypt(&file, b"").unwrap();
         assert_eq!(key.key_data().ed25519().unwrap().private.to_bytes(), seed);
-        assert_eq!(key.comment(), "short seed");
+        assert_eq!(key.comment().as_bytes(), b"short seed");
 
         // Padding bytes after the fields are ignored, as in real files.
         let mut padded = string_blob(&seed);
