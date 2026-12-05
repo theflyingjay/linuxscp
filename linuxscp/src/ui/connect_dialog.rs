@@ -41,6 +41,19 @@ pub struct SiteManagerHandlers {
     pub spec_for_site: Box<dyn Fn(String) -> Option<ConnectSpec>>,
 }
 
+/// What a rebuild of the site tree leaves selected.
+enum Reselect {
+    /// Nothing. An unsaved draft goes with the old rows.
+    Nothing,
+    /// The saved site or folder with this id, if its row is still shown. An
+    /// unsaved draft goes with the old rows.
+    Id(String),
+    /// The row that is selected now, for rebuilds that only refresh the rows
+    /// around it (a search, a new folder). Its form is left as it is, and an
+    /// unsaved draft, which is not among the saved rows, is carried over.
+    Current,
+}
+
 pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
     let parent = parent.clone().upcast::<gtk::Widget>();
     let handlers = Rc::new(handlers);
@@ -392,28 +405,58 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
         })
     };
 
-    // Rebuilds the tree store from settings + search query, then restores
-    // the selection to `select_id` when that row is still visible.
-    let rebuild: Rc<dyn Fn(Option<String>)> = {
+    // Rebuilds the tree store from settings + search query, then selects
+    // the row `reselect` asks for when that row is still visible.
+    let rebuild: Rc<dyn Fn(Reselect)> = {
         let handlers = handlers.clone();
         let tree_store = tree_store.clone();
         let selection = selection.clone();
         let list_view = list_view.clone();
         let query = query.clone();
         let syncing = syncing.clone();
+        let selected_site = selected_site.clone();
+        let selected_folder = selected_folder.clone();
         let apply_selection = apply_selection.clone();
-        Rc::new(move |select_id: Option<String>| {
+        Rc::new(move |reselect: Reselect| {
+            let keep_current = matches!(reselect, Reselect::Current);
+            // The draft is not in the settings the rows are rebuilt from,
+            // so a rebuild that keeps it has to carry it over itself.
+            let draft = selection
+                .selected_item()
+                .and_downcast::<TreeNode>()
+                .filter(|n| keep_current && !n.is_folder() && n.id().is_empty());
+            let select_id = match reselect {
+                Reselect::Nothing => None,
+                Reselect::Id(id) => Some(id),
+                Reselect::Current => selected_site
+                    .borrow()
+                    .clone()
+                    .or_else(|| selected_folder.borrow().clone()),
+            };
             let pruned = (handlers.tree)().filtered(&query.borrow());
-            let nodes = build_tree_model(&pruned);
+            let mut nodes = build_tree_model(&pruned);
+            let target = match draft {
+                // Back at the top, where "New site" put it.
+                Some(draft) => {
+                    nodes.insert(0, draft);
+                    Some(0)
+                }
+                None => select_id
+                    .and_then(|id| nodes.iter().position(|n| n.id() == id))
+                    .map(|i| i as u32),
+            };
             syncing.set(true);
             populate_store(&tree_store, &nodes);
-            let target = select_id
-                .and_then(|id| nodes.iter().position(|n| n.id() == id))
-                .map(|i| i as u32);
             selection.set_selected(target.unwrap_or(gtk::INVALID_LIST_POSITION));
             syncing.set(false);
             if let Some(pos) = target {
                 list_view.scroll_to(pos, gtk::ListScrollFlags::NONE, None);
+                // Still the row that was selected before, so nothing about
+                // the selection changed; applying it again would reload a
+                // saved site's form over whatever has been typed into it.
+                if keep_current {
+                    return;
+                }
             }
             apply_selection(selection.selected_item().and_downcast::<TreeNode>());
         })
@@ -465,7 +508,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
             } else {
                 (handlers.move_site)(id.to_string(), dest, before_id, append_to_end);
             }
-            rebuild(Some(id.to_string()));
+            rebuild(Reselect::Id(id.to_string()));
         }));
     }
 
@@ -567,7 +610,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
                 (handlers.tree)().parent_id_of(&site.id).unwrap_or_default()
             };
             (handlers.save_site)(site.clone(), secret, parent_id);
-            rebuild(Some(site.id));
+            rebuild(Reselect::Id(site.id));
         });
     }
 
@@ -598,14 +641,10 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
         let handlers = handlers.clone();
         let rebuild = rebuild.clone();
         let current_parent = current_parent.clone();
-        let selected_site = selected_site.clone();
-        let selected_folder = selected_folder.clone();
         let parent = parent.clone();
         add_folder_btn.connect_clicked(move |_| {
             let handlers = handlers.clone();
             let rebuild = rebuild.clone();
-            let selected_site = selected_site.clone();
-            let selected_folder = selected_folder.clone();
             let parent_id = current_parent.borrow().clone();
             super::prompts::ask_text(
                 &parent,
@@ -614,11 +653,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
                 &tr!("Create"),
                 move |name| {
                     (handlers.add_folder)(parent_id.clone(), name);
-                    let keep = selected_site
-                        .borrow()
-                        .clone()
-                        .or_else(|| selected_folder.borrow().clone());
-                    rebuild(keep);
+                    rebuild(Reselect::Current);
                 },
             );
         });
@@ -639,7 +674,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
                 .and_downcast::<TreeNode>()
                 .is_some_and(|n| !n.is_folder() && n.id().is_empty());
             if draft_selected {
-                rebuild(None);
+                rebuild(Reselect::Nothing);
                 return;
             }
             if let Some(id) = selected_site.borrow().clone() {
@@ -652,7 +687,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
                     &tr!("Delete"),
                     move || {
                         (handlers.delete_site)(id.clone());
-                        rebuild(None);
+                        rebuild(Reselect::Nothing);
                     },
                 );
             } else if let Some(id) = selected_folder.borrow().clone() {
@@ -665,7 +700,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
                     &tr!("Delete"),
                     move || {
                         (handlers.delete_folder)(id.clone());
-                        rebuild(None);
+                        rebuild(Reselect::Nothing);
                     },
                 );
             }
@@ -708,21 +743,15 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
     {
         let query = query.clone();
         let rebuild = rebuild.clone();
-        let selected_site = selected_site.clone();
-        let selected_folder = selected_folder.clone();
         let hosts_col = hosts_col.clone();
         search.connect_search_changed(move |entry| {
             *query.borrow_mut() = entry.text().to_lowercase();
-            let keep = selected_site
-                .borrow()
-                .clone()
-                .or_else(|| selected_folder.borrow().clone());
-            rebuild(keep);
+            rebuild(Reselect::Current);
             hosts_col.apply_filter(&query.borrow());
         });
     }
 
-    rebuild(None);
+    rebuild(Reselect::Nothing);
     dialog.present(Some(&parent));
 }
 
