@@ -171,18 +171,19 @@ flowchart LR
 
 ## Building from source
 
-You need a Rust toolchain and the GTK4, libadwaita and libsecret development packages
-(libsecret is the keyring client; the runtime library is already on every GNOME desktop).
+You need a Rust toolchain, the GTK4, libadwaita and libsecret development packages
+(libsecret is the keyring client; the runtime library is already on every GNOME desktop),
+and gettext, whose `msgfmt` compiles the translations for `make install` and `make deb`.
 
 ```bash
 # Debian / Ubuntu
-sudo apt install libgtk-4-dev libadwaita-1-dev libsecret-1-dev build-essential
+sudo apt install libgtk-4-dev libadwaita-1-dev libsecret-1-dev gettext build-essential
 
 # Fedora
-sudo dnf install gtk4-devel libadwaita-devel libsecret-devel
+sudo dnf install gtk4-devel libadwaita-devel libsecret-devel gettext
 
 # Arch
-sudo pacman -S gtk4 libadwaita libsecret
+sudo pacman -S gtk4 libadwaita libsecret gettext
 
 # Then build the app and askpass helper, then run
 cargo build --workspace
