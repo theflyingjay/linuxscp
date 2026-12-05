@@ -132,7 +132,10 @@ launch). From there you can:
 - Create a site with an explicit **host, port, and username** — it appears in the site
   list immediately and is edited in the details panel on the right, WinSCP-style.
 - **Search** across everything at once: saved sites, folders, and `~/.ssh/config` hosts.
-- **Edit `~/.ssh/config`** in-app; the host list reloads on save.
+- **Edit `~/.ssh/config`** in-app; the host list reloads on save. The editor finds and
+  replaces text, shows the line and column the cursor is on, goes to a line by its number
+  (which is how `ssh` points at a mistake in the config), and asks before it closes with
+  edits that were not saved. Its keys are [listed below](#keyboard-shortcuts).
 - Connect to a `~/.ssh/config` host with one click. It is connected to as yourself unless
   **Login as** in Preferences says root via `sudo` or `su -`; that one setting covers all
   of these hosts. A saved site has its own.
@@ -167,6 +170,15 @@ whether a secret exists, never its value.
 | `Tab` (in path) | Complete the folder name | `↑` / `↓` (in path) | Pick a suggested folder |
 | `Ctrl+T` | Open terminal here | Right click | Context menu |
 | `Ctrl+D` | Bookmarks for local folders | | |
+
+In the `~/.ssh/config` editor:
+
+| Key | Action | Key | Action |
+| --- | --- | --- | --- |
+| `Ctrl+F` | Find | `Ctrl+H` | Find and replace |
+| `F3` / `Ctrl+G` | Next match | `Shift+F3` / `Ctrl+Shift+G` | Previous match |
+| `Enter` / `Shift+Enter` (in the find field) | Next / previous match | `Enter` (in the replace field) | Replace, then go to the next match |
+| `Ctrl+I` | Go to line | `Esc` | Close the find bar; once more closes the editor |
 
 ## How it works
 

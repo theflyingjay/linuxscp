@@ -131,6 +131,10 @@ msgstr ""
 msgid "Changed {}"
 msgstr ""
 
+#: linuxscp/src/ui/config_editor.rs
+msgid "Changes to ~/.ssh/config that were not saved will be lost."
+msgstr ""
+
 #: linuxscp/src/app.rs
 msgid "Choose a folder…"
 msgstr ""
@@ -139,7 +143,7 @@ msgstr ""
 msgid "Clear Finished"
 msgstr ""
 
-#: linuxscp/src/ui/connect_dialog.rs
+#: linuxscp/src/ui/connect_dialog.rs, linuxscp/src/ui/find_bar.rs
 msgid "Close"
 msgstr ""
 
@@ -323,6 +327,14 @@ msgstr ""
 msgid "Destination is the current directory"
 msgstr ""
 
+#: linuxscp/src/ui/config_editor.rs
+msgid "Discard"
+msgstr ""
+
+#: linuxscp/src/ui/config_editor.rs
+msgid "Discard Changes?"
+msgstr ""
+
 #: linuxscp/src/ui/pane.rs
 msgid "Disconnect"
 msgstr ""
@@ -379,6 +391,18 @@ msgstr ""
 msgid "File protocol"
 msgstr ""
 
+#: linuxscp/src/ui/find_bar.rs
+msgid "Find"
+msgstr ""
+
+#: linuxscp/src/ui/config_editor.rs
+msgid "Find (Ctrl+F)"
+msgstr ""
+
+#: linuxscp/src/ui/config_editor.rs
+msgid "Find and Replace (Ctrl+H)"
+msgstr ""
+
 #: linuxscp/src/ui/key_import.rs
 msgid "Fingerprint"
 msgstr ""
@@ -393,6 +417,14 @@ msgstr ""
 
 #: linuxscp/src/ui/key_import.rs
 msgid "Format"
+msgstr ""
+
+#: linuxscp/src/ui/config_editor.rs
+msgid "Go"
+msgstr ""
+
+#: linuxscp/src/ui/config_editor.rs
+msgid "Go to Line (Ctrl+I)"
 msgstr ""
 
 #: linuxscp/src/ui/properties.rs
@@ -439,6 +471,10 @@ msgstr ""
 msgid "Import PuTTY Key"
 msgstr ""
 
+#: linuxscp/src/ui/config_editor.rs
+msgid "Keep Editing"
+msgstr ""
+
 #: linuxscp/src/ui/key_import.rs
 msgid "Key"
 msgstr ""
@@ -463,8 +499,16 @@ msgstr ""
 msgid "Language saved — restart LinuxSCP to apply it"
 msgstr ""
 
+#: linuxscp/src/ui/config_editor.rs
+msgid "Line number"
+msgstr ""
+
 #: linuxscp/src/ui/properties.rs
 msgid "Link target"
+msgstr ""
+
+#: linuxscp/src/ui/config_editor.rs
+msgid "Ln {}, Col {}"
 msgstr ""
 
 #: linuxscp/src/ui/pane.rs, linuxscp/src/ui/properties.rs, linuxscp/src/ui/queue.rs
@@ -481,6 +525,10 @@ msgstr ""
 
 #: linuxscp/src/app.rs, linuxscp/src/ui/site_editor.rs
 msgid "Login as"
+msgstr ""
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "Match case"
 msgstr ""
 
 #: linuxscp/src/ui/site_editor.rs
@@ -551,6 +599,10 @@ msgstr ""
 msgid "New site"
 msgstr ""
 
+#: linuxscp/src/ui/find_bar.rs
+msgid "Next match"
+msgstr ""
+
 #: linuxscp/src/ui/tab_strip.rs
 msgid "Next session"
 msgstr ""
@@ -577,6 +629,10 @@ msgstr ""
 
 #: linuxscp/src/ui/connect_dialog.rs
 msgid "No hosts match the search."
+msgstr ""
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "No results"
 msgstr ""
 
 #: linuxscp/src/ui/site_editor.rs
@@ -731,6 +787,10 @@ msgstr ""
 msgid "Preferences"
 msgstr ""
 
+#: linuxscp/src/ui/find_bar.rs
+msgid "Previous match"
+msgstr ""
+
 #: linuxscp/src/ui/tab_strip.rs
 msgid "Previous session"
 msgstr ""
@@ -805,6 +865,18 @@ msgstr ""
 
 #: linuxscp/src/app.rs
 msgid "Rename…"
+msgstr ""
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "Replace"
+msgstr ""
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "Replace All"
+msgstr ""
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "Replace with"
 msgstr ""
 
 #: linuxscp/src/app.rs
@@ -1447,6 +1519,10 @@ msgstr ""
 msgid "{} items"
 msgstr ""
 
+#: linuxscp/src/ui/find_bar.rs
+msgid "{} of {}"
+msgstr ""
+
 #: linuxscp/src/ui/pane.rs
 msgid "{} of {} selected, {}"
 msgstr ""
@@ -1457,6 +1533,10 @@ msgstr ""
 
 #: linuxscp/src/ui/queue.rs
 msgid "{} removed…"
+msgstr ""
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "{} replaced"
 msgstr ""
 
 #: linuxscp/src/ui/queue.rs
@@ -1516,5 +1596,10 @@ msgstr[0] ""
 #: linuxscp/src/ui/queue.rs
 msgid "item"
 msgid_plural "items"
+msgstr[0] ""
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "result"
+msgid_plural "results"
 msgstr[0] ""
 
