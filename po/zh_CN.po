@@ -145,6 +145,10 @@ msgstr "更改 {} 个项目"
 msgid "Changed {}"
 msgstr "已更改 {}"
 
+#: linuxscp/src/ui/config_editor.rs
+msgid "Changes to ~/.ssh/config that were not saved will be lost."
+msgstr "对 ~/.ssh/config 的未保存更改将会丢失。"
+
 #: linuxscp/src/app.rs
 msgid "Choose a folder…"
 msgstr ""
@@ -153,7 +157,7 @@ msgstr ""
 msgid "Clear Finished"
 msgstr "清除已完成"
 
-#: linuxscp/src/ui/connect_dialog.rs
+#: linuxscp/src/ui/connect_dialog.rs, linuxscp/src/ui/find_bar.rs
 msgid "Close"
 msgstr "关闭"
 
@@ -337,6 +341,14 @@ msgstr "桌面通知"
 msgid "Destination is the current directory"
 msgstr "目标就是当前目录"
 
+#: linuxscp/src/ui/config_editor.rs
+msgid "Discard"
+msgstr "放弃"
+
+#: linuxscp/src/ui/config_editor.rs
+msgid "Discard Changes?"
+msgstr "放弃更改？"
+
 #: linuxscp/src/ui/pane.rs
 msgid "Disconnect"
 msgstr "断开连接"
@@ -393,6 +405,18 @@ msgstr "文件上下文菜单"
 msgid "File protocol"
 msgstr "文件协议"
 
+#: linuxscp/src/ui/find_bar.rs
+msgid "Find"
+msgstr "查找"
+
+#: linuxscp/src/ui/config_editor.rs
+msgid "Find (Ctrl+F)"
+msgstr "查找 (Ctrl+F)"
+
+#: linuxscp/src/ui/config_editor.rs
+msgid "Find and Replace (Ctrl+H)"
+msgstr "查找和替换 (Ctrl+H)"
+
 #: linuxscp/src/ui/key_import.rs
 msgid "Fingerprint"
 msgstr "指纹"
@@ -408,6 +432,14 @@ msgstr "文件夹"
 #: linuxscp/src/ui/key_import.rs
 msgid "Format"
 msgstr "格式"
+
+#: linuxscp/src/ui/config_editor.rs
+msgid "Go"
+msgstr "跳转"
+
+#: linuxscp/src/ui/config_editor.rs
+msgid "Go to Line (Ctrl+I)"
+msgstr "跳转到行 (Ctrl+I)"
 
 #: linuxscp/src/ui/properties.rs
 msgid "Group"
@@ -457,6 +489,10 @@ msgstr "导入"
 msgid "Import PuTTY Key"
 msgstr "导入 PuTTY 密钥"
 
+#: linuxscp/src/ui/config_editor.rs
+msgid "Keep Editing"
+msgstr "继续编辑"
+
 #: linuxscp/src/ui/key_import.rs
 msgid "Key"
 msgstr "密钥"
@@ -482,9 +518,17 @@ msgstr "语言"
 msgid "Language saved — restart LinuxSCP to apply it"
 msgstr "语言已保存 — 重启 LinuxSCP 后生效"
 
+#: linuxscp/src/ui/config_editor.rs
+msgid "Line number"
+msgstr "行号"
+
 #: linuxscp/src/ui/properties.rs
 msgid "Link target"
 msgstr "链接目标"
+
+#: linuxscp/src/ui/config_editor.rs
+msgid "Ln {}, Col {}"
+msgstr "第 {} 行，第 {} 列"
 
 #: linuxscp/src/ui/pane.rs, linuxscp/src/ui/properties.rs,
 #: linuxscp/src/ui/queue.rs
@@ -502,6 +546,10 @@ msgstr "位置"
 #: linuxscp/src/app.rs, linuxscp/src/ui/site_editor.rs
 msgid "Login as"
 msgstr "登录身份"
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "Match case"
+msgstr "区分大小写"
 
 #: linuxscp/src/ui/site_editor.rs
 msgid "Method"
@@ -571,6 +619,10 @@ msgstr "新建文件夹 (F7)"
 msgid "New site"
 msgstr "新站点"
 
+#: linuxscp/src/ui/find_bar.rs
+msgid "Next match"
+msgstr "下一个匹配项"
+
 #: linuxscp/src/ui/tab_strip.rs
 msgid "Next session"
 msgstr "下一个会话"
@@ -604,6 +656,10 @@ msgstr "未配置默认文本编辑器"
 #: linuxscp/src/ui/connect_dialog.rs
 msgid "No hosts match the search."
 msgstr "没有匹配搜索的主机。"
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "No results"
+msgstr "无结果"
 
 #: linuxscp/src/ui/site_editor.rs
 msgid "None selected"
@@ -763,6 +819,10 @@ msgstr "端口（留空 = 22）"
 msgid "Preferences"
 msgstr "首选项"
 
+#: linuxscp/src/ui/find_bar.rs
+msgid "Previous match"
+msgstr "上一个匹配项"
+
 #: linuxscp/src/ui/tab_strip.rs
 msgid "Previous session"
 msgstr "上一个会话"
@@ -838,6 +898,18 @@ msgstr "重命名失败：{}"
 #: linuxscp/src/app.rs
 msgid "Rename…"
 msgstr "重命名…"
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "Replace"
+msgstr "替换"
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "Replace All"
+msgstr "全部替换"
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "Replace with"
+msgstr "替换为"
 
 #: linuxscp/src/app.rs
 msgid "Restart LinuxSCP to apply a new language"
@@ -1493,6 +1565,10 @@ msgstr "{} 不是符号链接"
 msgid "{} items"
 msgstr "{} 个项目"
 
+#: linuxscp/src/ui/find_bar.rs
+msgid "{} of {}"
+msgstr "第 {} 个，共 {} 个"
+
 #: linuxscp/src/ui/pane.rs
 msgid "{} of {} selected, {}"
 msgstr "已选择 {} / {}，{}"
@@ -1504,6 +1580,10 @@ msgstr "{} 已准备好{}"
 #: linuxscp/src/ui/queue.rs
 msgid "{} removed…"
 msgstr "已移除 {}…"
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "{} replaced"
+msgstr "已替换 {} 处"
 
 #: linuxscp/src/ui/queue.rs
 msgid "{} s"
@@ -1572,6 +1652,11 @@ msgstr[0] "个文件夹"
 msgid "item"
 msgid_plural "items"
 msgstr[0] "个项目"
+
+#: linuxscp/src/ui/find_bar.rs
+msgid "result"
+msgid_plural "results"
+msgstr[0] "个结果"
 
 # ---- Language picker / About ----
 #~ msgid "Applies immediately; open sessions are closed"

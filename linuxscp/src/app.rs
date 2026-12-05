@@ -1141,6 +1141,15 @@ impl App {
         let this = self.clone();
         keys.connect_key_pressed(move |_, key, _, modifier| {
             use gtk::gdk::Key;
+
+            // A dialog owns the keyboard while it is open. libadwaita 1.7
+            // keeps window-level controllers out of dialogs by itself; 1.5
+            // and 1.6 do not, and there these keys would act on the panes
+            // behind the dialog: Delete, Tab and Ctrl+C typed into the SSH
+            // config editor, for one.
+            if this.window.visible_dialog().is_some() {
+                return glib::Propagation::Proceed;
+            }
             let ctrl = modifier.contains(gtk::gdk::ModifierType::CONTROL_MASK);
 
             // Don't steal keys while typing in an entry.
@@ -1177,8 +1186,7 @@ impl App {
                 Key::l | Key::L if ctrl => {
                     this.active_pane().path_entry.grab_focus();
                 }
-                // Not over a dialog: the dropdown would open on top of it.
-                Key::d | Key::D if ctrl && this.window.visible_dialog().is_none() => {
+                Key::d | Key::D if ctrl => {
                     this.show_bookmarks();
                 }
                 Key::t | Key::T if ctrl => {
