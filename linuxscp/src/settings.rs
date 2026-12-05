@@ -396,6 +396,13 @@ pub struct Settings {
     /// the legacy site list above.)
     #[serde(default)]
     pub local_bookmarks: Vec<String>,
+    /// Who to become on a host picked from the `~/.ssh/config` list. A
+    /// saved site keeps that choice with it; these hosts have no site, so
+    /// one preference speaks for all of them. Yourself until it is
+    /// changed, which is how these hosts were connected to before there
+    /// was a choice. Applied by [`Settings::host_spec`].
+    #[serde(default)]
+    pub host_elevation: Elevation,
 }
 
 fn enabled() -> bool {
@@ -417,6 +424,7 @@ impl Default for Settings {
             language: None,
             local_start_dir: None,
             local_bookmarks: Vec::new(),
+            host_elevation: Elevation::None,
         }
     }
 }
@@ -519,6 +527,15 @@ impl Settings {
         let before = self.local_bookmarks.len();
         self.local_bookmarks.retain(|saved| saved != dir);
         self.local_bookmarks.len() != before
+    }
+
+    /// A connection spec for the `~/.ssh/config` host `alias`. Everything
+    /// about the login is left to ssh and its config, except who to become
+    /// once in: that is [`Self::host_elevation`].
+    pub fn host_spec(&self, alias: &str) -> ConnectSpec {
+        let mut spec = ConnectSpec::new(alias);
+        spec.elevation = self.host_elevation;
+        spec
     }
 }
 
@@ -824,6 +841,48 @@ mod tests {
         );
         // Nothing left to fold the second time.
         assert!(!settings.fold_legacy_bookmarks());
+    }
+
+    /// A host from ~/.ssh/config is connected to as yourself until
+    /// Preferences says otherwise, also with settings saved before there
+    /// was such a preference: nothing changes for them. A choice that was
+    /// saved is kept, survives being saved and loaded, and is no business
+    /// of saved sites.
+    #[test]
+    fn config_hosts_connect_as_yourself_until_told_otherwise() {
+        assert_eq!(Settings::default().host_elevation, Elevation::None);
+        let older: Settings = serde_json::from_str(r#"{ "show_hidden": true }"#).unwrap();
+        assert_eq!(older.host_elevation, Elevation::None);
+        // With nothing chosen, the login is left to ssh as it always was.
+        assert_eq!(older.host_spec("web"), ConnectSpec::new("web"));
+
+        // Settings that say root via sudo go on saying so.
+        let chose_sudo: Settings = serde_json::from_str(r#"{ "host_elevation": "sudo" }"#).unwrap();
+        assert_eq!(chose_sudo.host_elevation, Elevation::Sudo);
+
+        // Who to become is all that is added to what ssh is left to do.
+        let spec = chose_sudo.host_spec("web");
+        assert_eq!(spec.elevation, Elevation::Sudo);
+        let as_yourself = ConnectSpec {
+            elevation: Elevation::None,
+            ..spec
+        };
+        assert_eq!(as_yourself, ConnectSpec::new("web"));
+
+        for choice in Elevation::ALL {
+            let settings = Settings {
+                host_elevation: choice,
+                ..Default::default()
+            };
+            let saved = serde_json::to_string(&settings).unwrap();
+            let loaded: Settings = serde_json::from_str(&saved).unwrap();
+            assert_eq!(loaded.host_elevation, choice);
+            assert_eq!(loaded.host_spec("web").elevation, choice);
+        }
+
+        // A new site still connects as yourself.
+        assert_eq!(Site::new("web", "web").elevation, Elevation::None);
+        assert_eq!(Site::new("web", "web").to_spec().elevation, Elevation::None);
     }
 
     /// A site saved before there was a choice of file protocol loads as an

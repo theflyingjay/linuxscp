@@ -20,7 +20,9 @@ use linuxscp::i18n;
 use linuxscp::runtime::runtime;
 use linuxscp::settings::{Folder, Settings, Site};
 use linuxscp::tr;
-use linuxscp::types::{Backend, ConnectSpec, Event, FsEntry, SessionId, TransferRequest};
+use linuxscp::types::{
+    Backend, ConnectSpec, Elevation, Event, FsEntry, SessionId, TransferRequest,
+};
 use linuxscp::{fsops, secrets, sessions, ssh, transfers};
 
 /// Height the transfer queue opens at until the user drags it.
@@ -905,6 +907,7 @@ impl App {
         let page = adw::PreferencesPage::new();
         page.add(&language_group);
         page.add(&self.local_files_group());
+        page.add(&self.config_hosts_group());
         page.add(&group);
         page.add(&tabs_group);
         let dialog = adw::PreferencesDialog::new();
@@ -999,6 +1002,44 @@ impl App {
             ))
             .build();
         group.add(&start_row);
+        group
+    }
+
+    /// The Preferences group for the hosts from `~/.ssh/config`: who to
+    /// log in to them as, which the Site Manager then has no need to ask.
+    /// Saved on every change, like the other preferences; sessions that
+    /// are already open stay as they are.
+    fn config_hosts_group(self: &Rc<Self>) -> adw::PreferencesGroup {
+        let names: Vec<String> = Elevation::ALL.iter().map(Elevation::label).collect();
+        let model = gtk::StringList::new(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        let saved = self.settings.borrow().host_elevation;
+        let login_row = adw::ComboRow::builder()
+            .title(tr!("Login as"))
+            .model(&model)
+            .selected(
+                Elevation::ALL
+                    .iter()
+                    .position(|choice| *choice == saved)
+                    .unwrap_or(0) as u32,
+            )
+            .build();
+        {
+            let this = self.clone();
+            login_row.connect_selected_notify(move |row| {
+                let Some(&choice) = Elevation::ALL.get(row.selected() as usize) else {
+                    return;
+                };
+                this.with_settings_saved(|s| s.host_elevation = choice);
+            });
+        }
+
+        let group = adw::PreferencesGroup::builder()
+            .title(tr!("Hosts from ~/.ssh/config"))
+            .description(tr!(
+                "How LinuxSCP logs in to these hosts; saved sites have their own setting"
+            ))
+            .build();
+        group.add(&login_row);
         group
     }
 
@@ -1647,6 +1688,14 @@ impl App {
                 let this = self.clone();
                 let pane = pane.clone();
                 Box::new(move |spec| this.connect_session(pane.clone(), spec))
+            },
+            connect_host: {
+                let this = self.clone();
+                let pane = pane.clone();
+                Box::new(move |alias| {
+                    let spec = this.settings.borrow().host_spec(&alias);
+                    this.connect_session(pane.clone(), spec);
+                })
             },
             save_site: {
                 let this = self.clone();

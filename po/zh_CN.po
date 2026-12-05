@@ -433,9 +433,13 @@ msgstr ""
 "此处定义的主机块会出现在主机列表中，并由系统 ssh 使用 — 包括别名、跳板主机和"
 "密钥等。"
 
-#: linuxscp/src/ui/connect_dialog.rs
+#: linuxscp/src/app.rs, linuxscp/src/ui/connect_dialog.rs
 msgid "Hosts from ~/.ssh/config"
 msgstr "来自 ~/.ssh/config 的主机"
+
+#: linuxscp/src/app.rs
+msgid "How LinuxSCP logs in to these hosts; saved sites have their own setting"
+msgstr "LinuxSCP 如何登录这些主机；已保存的站点有各自的设置"
 
 #: linuxscp/src/app.rs
 msgid "How LinuxSCP tells you a transfer has finished"
@@ -495,7 +499,7 @@ msgstr ""
 msgid "Location"
 msgstr "位置"
 
-#: linuxscp/src/ui/site_editor.rs
+#: linuxscp/src/app.rs, linuxscp/src/ui/site_editor.rs
 msgid "Login as"
 msgstr "登录身份"
 

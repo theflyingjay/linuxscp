@@ -415,8 +415,12 @@ msgstr ""
 msgid "Host blocks defined here appear in the host list and are used by the system ssh — aliases, jump hosts, keys and all."
 msgstr ""
 
-#: linuxscp/src/ui/connect_dialog.rs
+#: linuxscp/src/app.rs, linuxscp/src/ui/connect_dialog.rs
 msgid "Hosts from ~/.ssh/config"
+msgstr ""
+
+#: linuxscp/src/app.rs
+msgid "How LinuxSCP logs in to these hosts; saved sites have their own setting"
 msgstr ""
 
 #: linuxscp/src/app.rs
@@ -475,7 +479,7 @@ msgstr ""
 msgid "Location"
 msgstr ""
 
-#: linuxscp/src/ui/site_editor.rs
+#: linuxscp/src/app.rs, linuxscp/src/ui/site_editor.rs
 msgid "Login as"
 msgstr ""
 
