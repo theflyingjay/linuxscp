@@ -21,9 +21,13 @@ pub struct CompletionPlan {
     pub title: String,
 }
 
+/// The plan for a job of `kind` that has reached `state`. `edit_job` marks
+/// a job the editor started by itself: the download behind opening a remote
+/// file, or the upload of a save.
 pub fn completion_plan(
     kind: TransferKind,
     state: TransferState,
+    edit_job: bool,
     sound_on: bool,
     desktop_on: bool,
 ) -> Option<CompletionPlan> {
@@ -39,8 +43,10 @@ pub fn completion_plan(
         _ => return None,
     };
     Some(CompletionPlan {
-        // Only the success chime is shipped; failures notify silently.
-        play_sound: sound_on && success,
+        // Only the success chime is shipped; failures notify silently. The
+        // chime is for transfers the user started: the editor's own jobs
+        // (opening a file, uploading a save) finish without it.
+        play_sound: sound_on && success && !edit_job,
         show_desktop: desktop_on,
         success,
         title: if success {
@@ -150,23 +156,31 @@ mod tests {
     fn plan_matrix() {
         use TransferKind::*;
         // Success with both toggles on: sound + desktop.
-        let p = completion_plan(Copy, TransferState::Done, true, true).unwrap();
+        let p = completion_plan(Copy, TransferState::Done, false, true, true).unwrap();
         assert!(p.play_sound && p.show_desktop && p.success);
 
         // Failure never plays the success sound, but can still notify.
-        let p = completion_plan(Move, TransferState::Failed, true, true).unwrap();
+        let p = completion_plan(Move, TransferState::Failed, false, true, true).unwrap();
         assert!(!p.play_sound && p.show_desktop && !p.success);
 
         // Toggles off: silence.
-        let p = completion_plan(Copy, TransferState::Done, false, false).unwrap();
+        let p = completion_plan(Copy, TransferState::Done, false, false, false).unwrap();
         assert!(!p.play_sound && !p.show_desktop);
 
         // Non-terminal / cancelled: no plan at all.
-        assert!(completion_plan(Copy, TransferState::Running, true, true).is_none());
-        assert!(completion_plan(Copy, TransferState::Cancelled, true, true).is_none());
+        assert!(completion_plan(Copy, TransferState::Running, false, true, true).is_none());
+        assert!(completion_plan(Copy, TransferState::Cancelled, false, true, true).is_none());
 
         // Mutation jobs complete quietly (queue row + pane refresh only).
-        assert!(completion_plan(Delete, TransferState::Done, true, true).is_none());
-        assert!(completion_plan(Attributes, TransferState::Failed, true, true).is_none());
+        assert!(completion_plan(Delete, TransferState::Done, false, true, true).is_none());
+        assert!(completion_plan(Attributes, TransferState::Failed, false, true, true).is_none());
+
+        // The editor's own jobs (opening a file, uploading a save) never
+        // chime, even with the sound toggle on. The desktop notification is
+        // untouched, so a save that fails to upload is still reported.
+        let p = completion_plan(Copy, TransferState::Done, true, true, true).unwrap();
+        assert!(!p.play_sound && p.show_desktop && p.success);
+        let p = completion_plan(Copy, TransferState::Failed, true, true, true).unwrap();
+        assert!(!p.play_sound && p.show_desktop && !p.success);
     }
 }
