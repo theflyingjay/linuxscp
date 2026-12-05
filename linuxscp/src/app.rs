@@ -1061,6 +1061,7 @@ impl App {
                 "Jacob Petrosky https://github.com/theflyingjay",
                 "Christopher Bonatto https://github.com/clbonatto",
                 "Ferenc Géczi https://github.com/Ferenc-",
+                "SkyBlue0404 https://github.com/SkyBlue0404",
             ])
             .copyright("© 2026 Jacob Petrosky and contributors")
             .version(env!("CARGO_PKG_VERSION"))
