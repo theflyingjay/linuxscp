@@ -1802,7 +1802,7 @@ impl App {
                 Ok(Ok(conn)) => {
                     sessions::register(
                         id,
-                        sessions::SessionHandle::new(conn.sftp, conn.cancel, spec.host.clone()),
+                        sessions::SessionHandle::new(conn.remote, conn.cancel, spec.host.clone()),
                     );
                     this.session_specs.borrow_mut().insert(id, spec.clone());
                     let label = match spec.elevation {
@@ -1851,6 +1851,7 @@ impl App {
         site.user = spec.user.clone();
         site.auth = spec.auth;
         site.identity_file = spec.identity_file.clone();
+        site.protocol = spec.protocol;
         site.elevation = spec.elevation;
         site.remote_dir = Some(pane.current_dir());
 

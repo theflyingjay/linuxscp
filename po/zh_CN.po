@@ -389,6 +389,10 @@ msgstr "文件已存在"
 msgid "File context menu"
 msgstr "文件上下文菜单"
 
+#: linuxscp/src/ui/site_editor.rs
+msgid "File protocol"
+msgstr "文件协议"
+
 #: linuxscp/src/ui/key_import.rs
 msgid "Fingerprint"
 msgstr "指纹"
@@ -1112,7 +1116,7 @@ msgstr "更改 {} 的所有者"
 msgid "changing permissions of {}"
 msgstr "更改 {} 的权限"
 
-#: linuxscp/src/ssh/connect.rs
+#: linuxscp/src/ssh/connect.rs, linuxscp/src/ssh/mux.rs
 msgid "connection cancelled"
 msgstr "连接已取消"
 
@@ -1144,6 +1148,10 @@ msgstr "无法确定你的主目录"
 msgid "could not encode the OpenSSH key: {}"
 msgstr "无法编码 OpenSSH 密钥：{}"
 
+#: linuxscp/src/remote/scp/mod.rs
+msgid "could not make sense of what the server's ls prints"
+msgstr "无法解析服务器 ls 的输出"
+
 #: linuxscp/src/ssh/key_import.rs
 msgid "could not read {}: {}"
 msgstr "无法读取 {}：{}"
@@ -1160,9 +1168,13 @@ msgstr "创建 askpass 套接字目录"
 msgid "creating directory {}"
 msgstr "创建目录 {}"
 
-#: linuxscp/src/transfers.rs
+#: linuxscp/src/remote/mod.rs
 msgid "creating remote {}"
 msgstr "创建远程 {}"
+
+#: linuxscp/src/ssh/mux.rs
+msgid "creating the control socket directory"
+msgstr "创建控制套接字目录"
 
 #: linuxscp/src/fsops.rs, linuxscp/src/transfers.rs
 msgid "creating {}"
@@ -1175,6 +1187,10 @@ msgstr "正在删除 {}"
 #: linuxscp/src/ssh/connect.rs
 msgid "establishing SFTP session"
 msgstr "建立 SFTP 会话"
+
+#: linuxscp/src/remote/scp/channel.rs
+msgid "file names containing a line break are not supported over SCP"
+msgstr "SCP 不支持包含换行符的文件名"
 
 #: linuxscp/src/transfers.rs
 msgid "finalizing file"
@@ -1192,6 +1208,10 @@ msgstr "列出 {}"
 msgid "locating linuxscp-askpass helper"
 msgstr "定位 linuxscp-askpass 辅助程序"
 
+#: linuxscp/src/ssh/mux.rs
+msgid "making {} private"
+msgstr "将 {} 设为仅本人可访问"
+
 #: linuxscp/src/app.rs
 msgid "move — paste somewhere"
 msgstr "移动 — 粘贴到某处"
@@ -1208,7 +1228,7 @@ msgstr "不是 PuTTY 私钥文件"
 msgid "not found"
 msgstr "未找到"
 
-#: linuxscp/src/transfers.rs
+#: linuxscp/src/remote/mod.rs
 msgid "opening remote {}"
 msgstr "打开远程 {}"
 
@@ -1240,7 +1260,7 @@ msgstr "正在移除源文件 {}"
 msgid "renaming completed file into place"
 msgstr "将完成的文件重命名到位"
 
-#: linuxscp/src/ssh/connect.rs
+#: linuxscp/src/remote/scp/mod.rs, linuxscp/src/ssh/connect.rs
 msgid "resolving remote home directory"
 msgstr "解析远程主目录"
 
@@ -1248,19 +1268,29 @@ msgstr "解析远程主目录"
 msgid "root password on {}"
 msgstr "{} 的 root 密码"
 
-#: linuxscp/src/fsops.rs
+#: linuxscp/src/remote/scp/wire.rs
+msgid "scp could not be started on the server (exit status {})"
+msgstr "无法在服务器上启动 scp（退出状态 {}）"
+
+#: linuxscp/src/remote/scp/wire.rs
+msgid "scp failed on the server (exit status {})"
+msgstr "scp 在服务器上执行失败（退出状态 {}）"
+
+#: linuxscp/src/remote/sftp.rs
 msgid "server did not report current owner ids for {}"
 msgstr "服务器未报告 {} 的当前所有者 ID"
 
-#: linuxscp/src/fsops.rs, linuxscp/src/transfers.rs
+#: linuxscp/src/fsops.rs, linuxscp/src/remote/scp/channel.rs,
+#: linuxscp/src/transfers.rs
 msgid "session is closed"
 msgstr "会话已关闭"
 
-#: linuxscp/src/ssh/connect.rs
+#: linuxscp/src/remote/scp/channel.rs, linuxscp/src/ssh/connect.rs,
+#: linuxscp/src/ssh/mux.rs
 msgid "spawning ssh (is OpenSSH installed?)"
 msgstr "启动 ssh（是否已安装 OpenSSH？）"
 
-#: linuxscp/src/ssh/connect.rs
+#: linuxscp/src/ssh/connect.rs, linuxscp/src/ssh/mux.rs
 msgid "ssh exited ({})"
 msgstr "ssh 已退出（{}）"
 
@@ -1268,17 +1298,33 @@ msgstr "ssh 已退出（{}）"
 msgid "ssh exited before the SFTP session started ({})"
 msgstr "ssh 在 SFTP 会话启动前退出（{}）"
 
+#: linuxscp/src/ssh/mux.rs
+msgid "ssh exited before the connection was ready ({})"
+msgstr "ssh 在连接就绪前退出（{}）"
+
 #: linuxscp/src/ssh/connect.rs
 msgid "ssh exited during elevation ({})"
 msgstr "ssh 在提权过程中退出（{}）"
+
+#: linuxscp/src/ssh/lifeline.rs
+msgid "starting {}"
+msgstr "启动 {}"
 
 #: linuxscp/src/ssh/connect.rs
 msgid "sudo password on {}"
 msgstr "{} 的 sudo 密码"
 
+#: linuxscp/src/remote/scp/mod.rs
+msgid "the command failed on the server (exit status {})"
+msgstr "命令在服务器上执行失败（退出状态 {}）"
+
 #: linuxscp/src/ssh/key_import.rs
 msgid "the converted key did not read back correctly"
 msgstr "转换后的密钥无法正确读回"
+
+#: linuxscp/src/remote/scp/wire.rs
+msgid "the file changed size while it was being copied"
+msgstr "文件大小在复制过程中发生了变化"
 
 #: linuxscp/src/ssh/key_import.rs
 msgid "the file is too large to be a key file"
@@ -1308,6 +1354,40 @@ msgstr "该密钥已加密；需要其口令"
 msgid "the private key in the file does not match its public key"
 msgstr "文件中的私钥与其公钥不匹配"
 
+#: linuxscp/src/ssh/connect.rs
+msgid "the remote shell closed before it was ready"
+msgstr "远程 shell 在就绪前已关闭"
+
+#: linuxscp/src/remote/scp/channel.rs
+msgid "the remote shell closed the connection"
+msgstr "远程 shell 关闭了连接"
+
+#: linuxscp/src/ssh/connect.rs
+msgid "the remote shell did not start ({})"
+msgstr "远程 shell 未能启动（{}）"
+
+#: linuxscp/src/remote/scp/wire.rs
+msgid "the server has no scp command, which the SCP protocol relies on"
+msgstr "服务器上没有 scp 命令，而 SCP 协议需要它"
+
+#: linuxscp/src/remote/scp/channel.rs
+msgid ""
+"the server runs one remote shell at a time, which is not enough to copy from "
+"one of its folders to another"
+msgstr "服务器一次只运行一个远程 shell，无法在它的两个文件夹之间复制"
+
+#: linuxscp/src/remote/scp/channel.rs
+msgid "the server sent more than this program can make sense of"
+msgstr "服务器发来的数据超出了本程序的处理范围"
+
+#: linuxscp/src/remote/scp/channel.rs
+msgid "the server stopped responding"
+msgstr "服务器停止响应"
+
+#: linuxscp/src/remote/scp/wire.rs
+msgid "the server's scp did not follow the protocol"
+msgstr "服务器的 scp 未遵循协议"
+
 #: linuxscp/src/ssh/ppk.rs
 msgid ""
 "this is a DSA key; OpenSSH dropped DSA support, so it cannot be used from "
@@ -1315,6 +1395,10 @@ msgid ""
 msgstr ""
 "这是 DSA 密钥；OpenSSH 已移除对 DSA 的支持，因此无法在 Linux 上使用 — 请改为"
 "生成新密钥"
+
+#: linuxscp/src/ssh/connect.rs
+msgid "timed out waiting for a shell on {}"
+msgstr "等待 {} 上的 shell 超时"
 
 #: linuxscp/src/ssh/connect.rs
 msgid "timed out waiting for elevation on {}"
@@ -1364,6 +1448,10 @@ msgstr "{} / {} • {}/{} 个文件"
 msgid "{} Items"
 msgstr "{} 个项目"
 
+#: linuxscp/src/remote/scp/mod.rs
+msgid "{} already exists"
+msgstr "{} 已存在"
+
 #: linuxscp/src/ui/properties.rs
 msgid "{} bytes"
 msgstr "{} 字节"
@@ -1371,6 +1459,10 @@ msgstr "{} 字节"
 #: linuxscp/src/ui/pane.rs
 msgid "{} could not be opened; showing {} instead"
 msgstr ""
+
+#: linuxscp/src/ssh/mux.rs
+msgid "{} did not finish logging in within {} seconds"
+msgstr "{} 未能在 {} 秒内完成登录"
 
 #: linuxscp/src/ui/properties.rs
 msgid "{} files"
@@ -1384,6 +1476,14 @@ msgid ""
 msgstr ""
 "{} 是 PuTTY 私钥（.ppk），OpenSSH 无法读取。请在站点管理器中打开该站点，点击"
 "密钥文件旁的“转换…”将其转换为 OpenSSH 密钥。"
+
+#: linuxscp/src/remote/scp/wire.rs
+msgid "{} is a directory"
+msgstr "{} 是一个目录"
+
+#: linuxscp/src/remote/scp/mod.rs
+msgid "{} is not a symbolic link"
+msgstr "{} 不是符号链接"
 
 #: linuxscp/src/app.rs, linuxscp/src/ui/pane.rs
 msgid "{} items"

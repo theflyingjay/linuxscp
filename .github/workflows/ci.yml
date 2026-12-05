@@ -61,5 +61,5 @@ jobs:
         run: |
           export PATH="$PWD/target/debug:$PATH"
           ./scripts/test-server.sh start
-          cargo test -p linuxscp --test sftp_roundtrip --test connect_auth --test ppk_import -- --ignored --test-threads=1
+          cargo test -p linuxscp --test sftp_roundtrip --test scp_roundtrip --test connect_auth --test ppk_import -- --ignored --test-threads=1
           ./scripts/test-server.sh stop

@@ -1,31 +1,33 @@
-//! Unified filesystem operations over the local disk and remote SFTP
-//! sessions. Every function is async and safe to call from any tokio task.
+//! Unified filesystem operations over the local disk and remote sessions.
+//! Every function is async and safe to call from any tokio task.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::Context;
-use russh_sftp::protocol::FileType;
 
+use crate::remote::Remote;
 use crate::sessions::{self, IdNames};
 use crate::tr;
 use crate::types::{Backend, FsEntry, SessionId};
 
-fn sftp(id: SessionId) -> anyhow::Result<std::sync::Arc<russh_sftp::client::SftpSession>> {
-    Ok(sessions::get(id).context(tr!("session is closed"))?.sftp)
+fn remote_of(id: SessionId) -> anyhow::Result<Arc<Remote>> {
+    Ok(sessions::get(id).context(tr!("session is closed"))?.remote)
 }
 
 /// The session's uid/gid → name maps, loading them from the remote
 /// /etc/passwd and /etc/group on first use. Unreadable files simply leave
 /// the maps empty and listings fall back to numeric ids.
-async fn id_names(id: SessionId) -> Option<std::sync::Arc<tokio::sync::OnceCell<IdNames>>> {
+async fn id_names(id: SessionId) -> Option<Arc<tokio::sync::OnceCell<IdNames>>> {
     let handle = sessions::get(id)?;
     let cell = handle.id_names.clone();
-    let sftp = handle.sftp.clone();
+    let remote = handle.remote.clone();
     cell.get_or_init(|| async move {
         let read = |path: &'static str| {
-            let sftp = sftp.clone();
+            let remote = remote.clone();
             async move {
-                sftp.read(path)
+                remote
+                    .read_file(path)
                     .await
                     .ok()
                     .map(|bytes| IdNames::parse_id_file(&String::from_utf8_lossy(&bytes)))
@@ -73,10 +75,10 @@ pub async fn list_dir(backend: Backend, path: &str) -> anyhow::Result<Vec<FsEntr
             tokio::task::spawn_blocking(move || local::list_dir(&path)).await?
         }
         Backend::Remote(id) => {
-            let sftp = sftp(id)?;
+            let remote = remote_of(id)?;
             let names_cell = id_names(id).await;
             let names = names_cell.as_ref().and_then(|cell| cell.get());
-            remote::list_dir(&sftp, path, names).await
+            remote.list(path, names).await
         }
     }
 }
@@ -87,7 +89,7 @@ pub async fn home_dir(backend: Backend) -> anyhow::Result<String> {
             .unwrap_or_else(|| PathBuf::from("/"))
             .to_string_lossy()
             .into_owned()),
-        Backend::Remote(id) => Ok(sftp(id)?.canonicalize(".").await?),
+        Backend::Remote(id) => remote_of(id)?.realpath(".").await,
     }
 }
 
@@ -97,7 +99,7 @@ pub async fn canonicalize(backend: Backend, path: &str) -> anyhow::Result<String
             .await?
             .to_string_lossy()
             .into_owned()),
-        Backend::Remote(id) => Ok(sftp(id)?.canonicalize(path).await?),
+        Backend::Remote(id) => remote_of(id)?.realpath(path).await,
     }
 }
 
@@ -112,15 +114,10 @@ pub async fn stat(backend: Backend, path: &str) -> anyhow::Result<FsEntry> {
             .await?
         }
         Backend::Remote(id) => {
-            let attrs = sftp(id)?.symlink_metadata(path.to_owned()).await?;
+            let remote = remote_of(id)?;
             let names_cell = id_names(id).await;
             let names = names_cell.as_ref().and_then(|cell| cell.get());
-            Ok(remote::entry_from_attrs(
-                path,
-                file_name(path),
-                &attrs,
-                names,
-            ))
+            remote.lstat(path, names).await
         }
     }
 }
@@ -132,7 +129,7 @@ pub async fn exists(backend: Backend, path: &str) -> bool {
 pub async fn mkdir(backend: Backend, path: &str) -> anyhow::Result<()> {
     match backend {
         Backend::Local => Ok(tokio::fs::create_dir(path).await?),
-        Backend::Remote(id) => Ok(sftp(id)?.create_dir(path.to_owned()).await?),
+        Backend::Remote(id) => remote_of(id)?.mkdir(path).await,
     }
 }
 
@@ -140,15 +137,15 @@ pub async fn mkdir_all(backend: Backend, path: &str) -> anyhow::Result<()> {
     match backend {
         Backend::Local => Ok(tokio::fs::create_dir_all(path).await?),
         Backend::Remote(id) => {
-            let sftp = sftp(id)?;
+            let remote = remote_of(id)?;
             let mut current = String::new();
             for part in path.split('/').filter(|p| !p.is_empty()) {
                 current.push('/');
                 current.push_str(part);
-                match sftp.metadata(current.clone()).await {
+                match remote.stat(&current, None).await {
                     Ok(_) => continue,
-                    Err(_) => sftp
-                        .create_dir(current.clone())
+                    Err(_) => remote
+                        .mkdir(&current)
                         .await
                         .with_context(|| tr!("creating {}", current))?,
                 }
@@ -161,7 +158,7 @@ pub async fn mkdir_all(backend: Backend, path: &str) -> anyhow::Result<()> {
 pub async fn rename(backend: Backend, from: &str, to: &str) -> anyhow::Result<()> {
     match backend {
         Backend::Local => Ok(tokio::fs::rename(from, to).await?),
-        Backend::Remote(id) => Ok(sftp(id)?.rename(from.to_owned(), to.to_owned()).await?),
+        Backend::Remote(id) => remote_of(id)?.rename(from, to).await,
     }
 }
 
@@ -171,19 +168,7 @@ pub async fn chmod(backend: Backend, path: &str, mode: u32) -> anyhow::Result<()
             use std::os::unix::fs::PermissionsExt;
             Ok(tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).await?)
         }
-        Backend::Remote(id) => {
-            let sftp = sftp(id)?;
-            let mut attrs = sftp.metadata(path.to_owned()).await?;
-            // Preserve the file-type bits, replace the permission bits.
-            let type_bits = attrs.permissions.unwrap_or(0) & !0o7777;
-            attrs.permissions = Some(type_bits | (mode & 0o7777));
-            attrs.size = None;
-            attrs.uid = None;
-            attrs.gid = None;
-            attrs.atime = None;
-            attrs.mtime = None;
-            Ok(sftp.set_metadata(path.to_owned(), attrs).await?)
-        }
+        Backend::Remote(id) => remote_of(id)?.chmod(path, mode).await,
     }
 }
 
@@ -202,19 +187,7 @@ pub async fn chown(
             tokio::task::spawn_blocking(move || std::os::unix::fs::chown(path, uid, gid)).await??;
             Ok(())
         }
-        Backend::Remote(id) => {
-            let sftp = sftp(id)?;
-            // SFTPv3 sends uid and gid together, so fill the missing half
-            // from the file's current attributes.
-            let current = sftp.metadata(path.to_owned()).await?;
-            let mut attrs = russh_sftp::protocol::FileAttributes::empty();
-            attrs.uid = uid.or(current.uid);
-            attrs.gid = gid.or(current.gid);
-            if attrs.uid.is_none() || attrs.gid.is_none() {
-                anyhow::bail!(tr!("server did not report current owner ids for {}", path));
-            }
-            Ok(sftp.set_metadata(path.to_owned(), attrs).await?)
-        }
+        Backend::Remote(id) => remote_of(id)?.chown(path, uid, gid).await,
     }
 }
 
@@ -394,7 +367,7 @@ pub async fn read_link(backend: Backend, path: &str) -> anyhow::Result<String> {
             .await?
             .to_string_lossy()
             .into_owned()),
-        Backend::Remote(id) => Ok(sftp(id)?.read_link(path.to_owned()).await?),
+        Backend::Remote(id) => remote_of(id)?.read_link(path).await,
     }
 }
 
@@ -402,15 +375,7 @@ pub async fn read_link(backend: Backend, path: &str) -> anyhow::Result<String> {
 pub async fn symlink(backend: Backend, link: &str, target: &str) -> anyhow::Result<()> {
     match backend {
         Backend::Local => Ok(tokio::fs::symlink(target, link).await?),
-        Backend::Remote(id) => {
-            // OpenSSH's sftp-server historically swaps SSH_FXP_SYMLINK's
-            // linkpath/targetpath relative to the draft standard, so the
-            // first path on the wire must be the *target*. russh-sftp sends
-            // its first argument first — hence target, then link.
-            Ok(sftp(id)?
-                .symlink(target.to_owned(), link.to_owned())
-                .await?)
-        }
+        Backend::Remote(id) => remote_of(id)?.symlink(link, target).await,
     }
 }
 
@@ -472,8 +437,8 @@ pub async fn delete_tracked(
     match backend {
         Backend::Local => delete_local(&entry.path, is_dir, progress).await,
         Backend::Remote(id) => {
-            let sftp = sftp(id)?;
-            delete_remote(&sftp, &entry.path, is_dir, progress).await
+            let remote = remote_of(id)?;
+            delete_remote(&remote, &entry.path, is_dir, progress).await
         }
     }
 }
@@ -521,14 +486,15 @@ async fn delete_local(path: &str, is_dir: bool, progress: &OpProgress) -> anyhow
 }
 
 async fn delete_remote(
-    sftp: &russh_sftp::client::SftpSession,
+    remote: &Remote,
     path: &str,
     is_dir: bool,
     progress: &OpProgress,
 ) -> anyhow::Result<()> {
     if !is_dir {
         progress.checkpoint()?;
-        sftp.remove_file(path.to_owned())
+        remote
+            .remove_file(path)
             .await
             .with_context(|| tr!("deleting {}", path))?;
         progress.bump();
@@ -539,22 +505,25 @@ async fn delete_remote(
     while let Some((dir, children_done)) = stack.pop() {
         progress.checkpoint()?;
         if children_done {
-            sftp.remove_dir(dir.clone())
+            remote
+                .remove_dir(&dir)
                 .await
                 .with_context(|| tr!("removing directory {}", dir))?;
             progress.bump();
             continue;
         }
         stack.push((dir.clone(), true));
-        let entries = sftp.read_dir(dir.clone()).await?;
+        // Links are not followed here: one that points at a directory is
+        // removed as the link it is.
+        let entries = remote.read_dir(&dir, None).await?;
         for entry in entries {
-            let child = join(&dir, &entry.file_name());
-            let file_type = entry.file_type();
-            if file_type.is_dir() {
+            let child = entry.path;
+            if entry.is_dir {
                 stack.push((child, false));
             } else {
                 progress.checkpoint()?;
-                sftp.remove_file(child.clone())
+                remote
+                    .remove_file(&child)
                     .await
                     .with_context(|| tr!("deleting {}", child))?;
                 progress.bump();
@@ -693,75 +662,6 @@ pub mod local {
                 .unwrap_or_default()
         });
         f(map)
-    }
-}
-
-pub mod remote {
-    use super::*;
-    use russh_sftp::protocol::FileAttributes;
-
-    pub async fn list_dir(
-        sftp: &russh_sftp::client::SftpSession,
-        path: &str,
-        names: Option<&IdNames>,
-    ) -> anyhow::Result<Vec<FsEntry>> {
-        let entries = sftp.read_dir(path.to_owned()).await?;
-        let mut out = Vec::new();
-        for entry in entries {
-            let name = entry.file_name();
-            if name == "." || name == ".." {
-                continue;
-            }
-            let full = join(path, &name);
-            let attrs = entry.metadata();
-            let mut fs_entry = entry_from_attrs(&full, &name, &attrs, names);
-            // Show what symlinks point at (dir-ness drives navigation).
-            if fs_entry.is_symlink {
-                if let Ok(target_attrs) = sftp.metadata(full.clone()).await {
-                    fs_entry.is_dir = target_attrs.file_type().is_dir();
-                }
-                fs_entry.link_target = sftp.read_link(full.clone()).await.ok();
-            }
-            out.push(fs_entry);
-        }
-        Ok(out)
-    }
-
-    pub fn entry_from_attrs(
-        path: &str,
-        name: &str,
-        attrs: &FileAttributes,
-        names: Option<&IdNames>,
-    ) -> FsEntry {
-        let file_type: FileType = attrs.file_type();
-        // Prefer names the server sent, then the session's /etc/passwd and
-        // /etc/group maps, then the raw numeric ids.
-        let owner = attrs.user.clone().or_else(|| {
-            attrs.uid.map(|uid| {
-                names
-                    .and_then(|n| n.users.get(&uid).cloned())
-                    .unwrap_or_else(|| uid.to_string())
-            })
-        });
-        let group = attrs.group.clone().or_else(|| {
-            attrs.gid.map(|gid| {
-                names
-                    .and_then(|n| n.groups.get(&gid).cloned())
-                    .unwrap_or_else(|| gid.to_string())
-            })
-        });
-        FsEntry {
-            name: name.to_owned(),
-            path: path.to_owned(),
-            is_dir: file_type.is_dir(),
-            is_symlink: file_type.is_symlink(),
-            size: attrs.size.unwrap_or(0),
-            mtime: attrs.mtime.map(|t| t as i64),
-            mode: attrs.permissions.map(|p| p & 0o7777),
-            owner,
-            group,
-            link_target: None,
-        }
     }
 }
 

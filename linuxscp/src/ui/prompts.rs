@@ -123,7 +123,7 @@ pub fn show_conflict(parent: &impl IsA<gtk::Widget>, request: ConflictRequest) {
         .build();
     dialog.add_response("overwrite", &tr!("Overwrite"));
     dialog.add_response("overwrite_all", &tr!("Overwrite All"));
-    if request.dst_size < request.src_size {
+    if request.can_resume && request.dst_size < request.src_size {
         dialog.add_response("resume", &tr!("Resume Transfer"));
     }
     dialog.add_response("skip", &tr!("Skip"));

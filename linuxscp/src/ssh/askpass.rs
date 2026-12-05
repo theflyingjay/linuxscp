@@ -35,10 +35,7 @@ impl AskpassServer {
         events: async_channel::Sender<Event>,
         preset: Option<String>,
     ) -> anyhow::Result<Self> {
-        let dir = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("linuxscp");
+        let dir = socket_dir();
         std::fs::create_dir_all(&dir).context(tr!("creating askpass socket dir"))?;
 
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -109,6 +106,15 @@ impl Drop for AskpassServer {
         self.cancel.cancel();
         let _ = std::fs::remove_file(&self.sock_path);
     }
+}
+
+/// Where this process keeps its unix sockets: the user's runtime directory
+/// where the system provides one, otherwise the temp dir.
+pub(crate) fn socket_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("linuxscp")
 }
 
 /// The helper lives next to our own binary in the build tree and in /usr/bin
@@ -221,7 +227,9 @@ fn classify(prompt: &str) -> PromptKind {
     }
 }
 
-/// Remove stale sockets from previous runs (crashes, SIGKILL).
+/// Remove stale sockets from previous runs (crashes, SIGKILL): the askpass
+/// ones made here and the control sockets of the `mux` module, whose names
+/// carry the pid of the process that made them in the same place.
 pub fn cleanup_stale_sockets(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -229,8 +237,9 @@ pub fn cleanup_stale_sockets(dir: &Path) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        let pid = name
-            .strip_prefix("askpass-")
+        let pid = ["askpass-", "mux-"]
+            .iter()
+            .find_map(|prefix| name.strip_prefix(prefix))
             .and_then(|rest| rest.split_once('-'))
             .and_then(|(pid, _)| pid.parse::<i32>().ok());
         // If the owning process is gone, the socket is stale.
