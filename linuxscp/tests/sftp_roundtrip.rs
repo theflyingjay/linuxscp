@@ -183,6 +183,8 @@ fn sftp_roundtrip_with_resume() {
         assert_eq!(link_entry.link_target.as_deref(), Some("big.bin"));
 
         // Remote listings resolve numeric uids to names via /etc/passwd.
+        // A server that keeps its users somewhere else, as macOS does, has
+        // no name for the uid there, and the uid is shown as it is.
         let me = std::process::Command::new("id")
             .arg("-un")
             .output()
@@ -190,11 +192,26 @@ fn sftp_roundtrip_with_resume() {
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
         if let Some(me) = me.filter(|n| !n.is_empty()) {
             let big = listed.iter().find(|e| e.name == "big.bin").unwrap();
-            assert_eq!(
-                big.owner.as_deref(),
-                Some(me.as_str()),
-                "owner should be a user name, not a uid"
-            );
+            let in_passwd = std::fs::read_to_string("/etc/passwd")
+                .is_ok_and(|file| file.lines().any(|line| line.split(':').next() == Some(&me)));
+            if in_passwd {
+                assert_eq!(
+                    big.owner.as_deref(),
+                    Some(me.as_str()),
+                    "owner should be a user name, not a uid"
+                );
+            } else {
+                use std::os::unix::fs::MetadataExt;
+                let uid = std::fs::metadata(format!("{dst_dir}/big.bin"))
+                    .unwrap()
+                    .uid()
+                    .to_string();
+                assert_eq!(
+                    big.owner.as_deref(),
+                    Some(uid.as_str()),
+                    "without a name in /etc/passwd, the owner is the uid"
+                );
+            }
         }
 
         // Recursive disk usage sees the uploaded file.
