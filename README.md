@@ -423,6 +423,8 @@ The app built this way has an ad hoc signature: it runs on the Mac that built it
 another Mac refuses it as a download. `SIGN_IDENTITY` and `scripts/notarize-macos.sh`
 are for a Developer ID certificate; the Release workflow uses them once the Apple
 secrets are set, and only then attaches the disk image to a release.
+`scripts/apple-signing-secrets.sh` makes those secrets from the certificate, its key and
+the notarization login.
 
 `scripts/test-macos-app.sh` starts the built app the way a Mac that has nothing
 installed would, and `scripts/test-macos-session.sh` is the scripted session. Both are
