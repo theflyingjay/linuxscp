@@ -23,9 +23,9 @@ esac
 [ -f "$PACKAGE" ] || { echo "test-package: $PACKAGE not found" >&2; exit 2; }
 
 if [ -r /etc/os-release ]; then
+    # In a subshell: the file sets VERSION, among others.
     # shellcheck disable=SC1091
-    . /etc/os-release
-    echo "test-package: ${PRETTY_NAME:-unknown system}, $(uname -m)"
+    echo "test-package: $(. /etc/os-release && echo "${PRETTY_NAME:-unknown system}"), $(uname -m)"
 fi
 
 # 1. Install the package, and after it what the test itself needs: a display
@@ -44,18 +44,21 @@ case "$PACKAGE" in
         if command -v dnf >/dev/null 2>&1; then
             dnf install -y --setopt=install_weak_deps=False "$PACKAGE"
             dnf install -y --setopt=install_weak_deps=False dbus-daemon
-            # RHEL 10 and its rebuilds no longer have an X server; the app
-            # is started on GTK's Broadway display there.
+            # RHEL 10 and its rebuilds no longer have an X server. There the
+            # app is started on mutter as a headless Wayland compositor,
+            # which draws with Mesa's software renderer.
             dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb ||
-                echo "test-package: no Xvfb on this system"
+                dnf install -y --setopt=install_weak_deps=False mutter mesa-dri-drivers
             remove() { dnf remove -y linuxscp; }
         elif command -v zypper >/dev/null 2>&1; then
             zypper --non-interactive refresh
             # The package is not signed, which zypper wants to be told is fine.
             zypper --non-interactive install --no-recommends --allow-unsigned-rpm "$PACKAGE"
-            zypper --non-interactive install --no-recommends dbus-1-daemon
-            zypper --non-interactive install --no-recommends xorg-x11-server-Xvfb ||
-                echo "test-package: no Xvfb on this system"
+            # A font: GTK does not come up without one, the bare container
+            # has none, and without the recommended packages nothing brings
+            # one along. Every desktop has fonts.
+            zypper --non-interactive install --no-recommends dbus-1-daemon dejavu-fonts
+            zypper --non-interactive install --no-recommends xorg-x11-server-Xvfb
             remove() { zypper --non-interactive remove linuxscp; }
         else
             echo "test-package: neither dnf nor zypper here" >&2
@@ -63,6 +66,9 @@ case "$PACKAGE" in
         fi
         ;;
     *.pkg.tar.zst)
+        # The official Arch container tells pacman to leave out translations
+        # and documentation (NoExtract). An Arch installation does not.
+        sed -i '/^NoExtract/d' /etc/pacman.conf
         pacman -Syu --noconfirm
         pacman -U --noconfirm "$PACKAGE"
         pacman -S --noconfirm --needed xorg-server-xvfb dbus
