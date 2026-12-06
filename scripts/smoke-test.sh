@@ -14,8 +14,9 @@
 #              flatpak run --env=LINUXSCP_SELF_CHECK=1 <app id>
 #
 # Uses the display it is given (DISPLAY or WAYLAND_DISPLAY). Without one it
-# starts Xvfb, or GTK's own Broadway display where there is no Xvfb. Needs
-# dbus-run-session unless a session bus is already there.
+# starts, whichever the system has: Xvfb, mutter as a headless Wayland
+# compositor (RHEL 10 has no X server), or GTK's own Broadway display.
+# Needs dbus-run-session unless a session bus is already there.
 set -eu
 
 VERSION=""
@@ -34,9 +35,18 @@ done
 WORK="$(mktemp -d)"
 OUT="$WORK/stdout"
 ERR="$WORK/stderr"
-DISPLAY_PID=""
 cleanup() {
-    [ -z "$DISPLAY_PID" ] || kill "$DISPLAY_PID" 2>/dev/null || true
+    for pidfile in "$WORK"/*.pid; do
+        [ -f "$pidfile" ] || continue
+        pid="$(cat "$pidfile")"
+        kill "$pid" 2>/dev/null || true
+        # Gone before this returns, so that a display number is free again.
+        tries=0
+        while kill -0 "$pid" 2>/dev/null && [ "$tries" -lt 50 ]; do
+            tries=$((tries + 1))
+            sleep 0.1
+        done
+    done
     rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -47,43 +57,85 @@ fail() {
     cat "$OUT" >&2 2>/dev/null || true
     echo "---- messages of the app ----" >&2
     cat "$ERR" >&2 2>/dev/null || true
+    if [ -s "$WORK/display" ]; then
+        echo "---- messages of the display ----" >&2
+        cat "$WORK/display" >&2
+    fi
     exit 1
 }
 
-if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
-    if command -v Xvfb >/dev/null 2>&1; then
-        Xvfb :99 -screen 0 1280x800x24 -nolisten tcp >"$WORK/display" 2>&1 &
-        DISPLAY_PID=$!
-        export DISPLAY=:99 GDK_BACKEND=x11
-        tries=0
-        while [ ! -e /tmp/.X11-unix/X99 ]; do
-            tries=$((tries + 1))
-            [ "$tries" -le 100 ] || { cat "$WORK/display" >&2; echo "smoke-test: Xvfb did not start" >&2; exit 2; }
-            sleep 0.1
-        done
-        echo "smoke-test: display: Xvfb"
-    elif command -v gtk4-broadwayd >/dev/null 2>&1; then
-        gtk4-broadwayd :5 >"$WORK/display" 2>&1 &
-        DISPLAY_PID=$!
-        export GDK_BACKEND=broadway BROADWAY_DISPLAY=:5
-        sleep 2
-        echo "smoke-test: display: GTK Broadway"
-    else
-        echo "smoke-test: no display, and neither Xvfb nor gtk4-broadwayd to start one" >&2
-        exit 2
-    fi
+# Wayland sockets, and the app's own, live in the runtime directory.
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+    export XDG_RUNTIME_DIR="$WORK/runtime"
+    mkdir -m 700 "$XDG_RUNTIME_DIR"
+fi
+
+# The display. Xvfb and Broadway can be started right here; a Wayland
+# compositor wants the session bus, so it is started further down, inside it.
+COMPOSITOR=""
+if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    echo "smoke-test: display: the one of this session"
+elif command -v Xvfb >/dev/null 2>&1; then
+    number=99
+    while [ -e "/tmp/.X11-unix/X$number" ]; do
+        number=$((number + 1))
+    done
+    Xvfb ":$number" -screen 0 1280x800x24 -nolisten tcp >"$WORK/display" 2>&1 &
+    echo $! >"$WORK/xvfb.pid"
+    export DISPLAY=":$number" GDK_BACKEND=x11
+    tries=0
+    while [ ! -e "/tmp/.X11-unix/X$number" ]; do
+        tries=$((tries + 1))
+        [ "$tries" -le 100 ] || { cat "$WORK/display" >&2; echo "smoke-test: Xvfb did not start" >&2; exit 2; }
+        sleep 0.1
+    done
+    echo "smoke-test: display: Xvfb"
+elif command -v mutter >/dev/null 2>&1; then
+    COMPOSITOR=mutter
+    echo "smoke-test: display: mutter, headless"
+elif command -v gtk4-broadwayd >/dev/null 2>&1; then
+    gtk4-broadwayd :5 >"$WORK/display" 2>&1 &
+    echo $! >"$WORK/broadway.pid"
+    export GDK_BACKEND=broadway BROADWAY_DISPLAY=:5
+    sleep 2
+    echo "smoke-test: display: GTK Broadway"
+else
+    echo "smoke-test: no display, and no Xvfb, mutter or gtk4-broadwayd to start one" >&2
+    exit 2
 fi
 
 # Software rendering and no accessibility bus: neither is there off-screen.
 export GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none NO_AT_BRIDGE=1
 export LINUXSCP_SELF_CHECK=1
 
+# What runs inside the session bus: the compositor if one is needed, then
+# the app.
+cat >"$WORK/run" <<'EOF'
+#!/bin/sh
+set -eu
+WORK="$1"; COMPOSITOR="$2"; shift 2
+if [ "$COMPOSITOR" = mutter ]; then
+    mutter --headless --wayland --no-x11 --virtual-monitor 1280x800 \
+        --wayland-display smoke-test-0 >"$WORK/display" 2>&1 &
+    echo $! >"$WORK/mutter.pid"
+    tries=0
+    while [ ! -e "$XDG_RUNTIME_DIR/smoke-test-0" ]; do
+        tries=$((tries + 1))
+        [ "$tries" -le 200 ] || { echo "smoke-test: mutter did not start" >&2; exit 2; }
+        sleep 0.1
+    done
+    export WAYLAND_DISPLAY=smoke-test-0 GDK_BACKEND=wayland
+fi
+exec timeout 120 "$@"
+EOF
+chmod +x "$WORK/run"
+
 status=0
 if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
-    timeout 120 "$@" >"$OUT" 2>"$ERR" || status=$?
+    "$WORK/run" "$WORK" "$COMPOSITOR" "$@" >"$OUT" 2>"$ERR" || status=$?
 else
     command -v dbus-run-session >/dev/null 2>&1 || { echo "smoke-test: dbus-run-session not found" >&2; exit 2; }
-    dbus-run-session -- timeout 120 "$@" >"$OUT" 2>"$ERR" || status=$?
+    dbus-run-session -- "$WORK/run" "$WORK" "$COMPOSITOR" "$@" >"$OUT" 2>"$ERR" || status=$?
 fi
 
 cat "$OUT"
