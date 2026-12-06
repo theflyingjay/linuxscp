@@ -64,8 +64,8 @@ i = text.index(marker) + len(marker)
 open(path, "w").write(text[:i] + "\n" + entry + text[i:])
 EOF
 
-# The XML must stay parseable; full AppStream validation happens in the
-# .deb build, which runs appstreamcli when available.
+# The XML must stay parseable; full AppStream validation happens when the
+# packages are built (scripts/stage.sh runs appstreamcli when available).
 python3 -c "import sys, xml.dom.minidom; xml.dom.minidom.parse(sys.argv[1])" "$METAINFO"
 
 echo "$NEW"

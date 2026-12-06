@@ -1,80 +1,122 @@
 name: Release
 
-# Builds .deb packages and attaches them to a GitHub Release.
-# Cut a release with:
+# Builds every package, tests each one on its distribution, and publishes
+# them together as a GitHub Release. Cut a release with:
 #   git tag v0.2.0 && git push origin v0.2.0
+# (Auto Release does that by itself after a merge to main.)
 #
-# Runners are pinned to ubuntu-24.04 (not -latest) on purpose: the .deb
-# inherits the build machine's glibc floor, and 24.04 keeps the package
-# installable on Debian 13 "Trixie" and Ubuntu 24.04 LTS or newer — which
-# matches the app's real minimum (GTK4 >= 4.12, libadwaita >= 1.5).
+# The release is a draft until every file is attached and is then published
+# in one step. So the latest release, which the download links on the
+# website point at, is never one that is still missing files: until the new
+# one is complete, the links lead to the previous one. If a package cannot
+# be built or does not start on its distribution, nothing is published.
+#
+# After publishing, every file is downloaded again the way a visitor gets
+# it, and installed and started on its distribution once more.
+#
+# A tag with a suffix, such as v1.2.3-rc1, is a rehearsal: everything up to
+# publishing runs, and the release stays a draft for someone to look at and
+# delete.
+#
+# The program is built on ubuntu-24.04 (not -latest) on purpose, in
+# packages.yml: a package inherits the build machine's glibc floor, and
+# 24.04 keeps the packages installable on Debian 13 "Trixie" and Ubuntu
+# 24.04 LTS or newer, which matches the app's real minimum (GTK4 >= 4.12,
+# libadwaita >= 1.5).
 
 on:
   push:
     tags: ["v*"]
-  # Manual re-run for a tag whose build failed. (Auto Release's tag push
-  # uses a deploy key, so it triggers the `push` event above normally.)
+  # Manual re-run for a tag whose release failed: choose the tag under
+  # "Use workflow from". (Auto Release's tag push uses a deploy key, so it
+  # triggers the `push` event above normally.)
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+# One run per tag at a time.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  create-release:
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Create release if missing
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              --verify-tag --generate-notes --title "LinuxSCP $GITHUB_REF_NAME"
+  packages:
+    # A manual run started from a branch has nothing to release.
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/packages.yml
 
-  build-deb:
-    needs: create-release
-    strategy:
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            arch: amd64
-          - runner: ubuntu-24.04-arm
-            arch: arm64
-    runs-on: ${{ matrix.runner }}
+  publish:
+    needs: packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install GTK4, libadwaita and libsecret
-        # gettext provides msgfmt, for compiling translation catalogs into
-        # the package. It is not on the runner image, and this job runs after
-        # create-release has published the release, so a missing tool here
-        # would leave the newest release without any packages.
+      - name: Fetch the packages built in this run
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Lay out the release's files
+        # Every package under its own name, its checksum, and a copy under
+        # the name the website links to. Fails if a package is missing.
+        run: scripts/release-files.sh collect artifacts dist
+
+      - name: Create the draft and attach every file
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libsecret-1-dev gettext build-essential
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            scripts/release-files.sh notes "$TAG" > which-file.md
+            gh release create "$TAG" --draft --verify-tag \
+              --title "LinuxSCP $TAG" --generate-notes --notes-file which-file.md
+          fi
+          gh release upload "$TAG" --clobber dist/*
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Build .deb
-        run: make deb
-
-      - name: Smoke-test the package installs
+      - name: Download what is attached and compare it with what was built
         run: |
-          sudo apt-get install -y ./target/deb/linuxscp_*_${{ matrix.arch }}.deb
-          command -v linuxscp
-          command -v linuxscp-askpass
+          gh release download "$TAG" --dir attached
+          scripts/release-files.sh check attached
+          for file in dist/*; do
+            cmp "$file" "attached/$(basename "$file")"
+          done
+          echo "The release has the $(find dist -type f | wc -l) files that were built, byte for byte."
 
-      - name: Upload release assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        working-directory: target/deb
+      - name: Publish
+        id: publish
+        # A rehearsal (a tag with a suffix) stops here, as a draft.
+        if: ${{ !contains(github.ref_name, '-') }}
         run: |
-          DEB="$(ls linuxscp_*_${{ matrix.arch }}.deb)"
-          sha256sum "$DEB" > "$DEB.sha256"
-          # Stable-name copy so the website can always link to the newest build:
-          #   .../releases/latest/download/linuxscp_${{ matrix.arch }}.deb
-          cp "$DEB" "linuxscp_${{ matrix.arch }}.deb"
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
-            "$DEB" "$DEB.sha256" "linuxscp_${{ matrix.arch }}.deb"
+          # The website's links follow the latest release, so only the
+          # newest version may become that: re-running an older tag must
+          # not move them back.
+          NEWEST="$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' | grep -v -- - | sort -V | tail -n 1)"
+          if [ "$NEWEST" = "$TAG" ]; then
+            gh release edit "$TAG" --draft=false --latest
+            LATEST="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
+            if [ "$LATEST" != "$TAG" ]; then
+              echo "::error::Published $TAG, but the latest release is $LATEST"
+              exit 1
+            fi
+          else
+            gh release edit "$TAG" --draft=false --latest=false
+            echo "::notice::$TAG is older than $NEWEST and was not made the latest release"
+          fi
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+  # The published files, downloaded as a visitor gets them, installed and
+  # started on each distribution again.
+  verify:
+    needs: publish
+    if: needs.publish.outputs.published == 'true'
+    uses: ./.github/workflows/install-tests.yml
+    with:
+      source: release
+      tag: ${{ github.ref_name }}
