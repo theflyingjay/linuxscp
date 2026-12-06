@@ -58,19 +58,24 @@ pub fn show(app: &adw::Application) -> gtk::Window {
     window
 }
 
-/// Full-resolution logo: source PNG in the dev tree, installed hicolor icon,
-/// or the icon theme as a last resort.
+/// Full-resolution logo: source PNG in the dev tree, installed hicolor icon
+/// (in the macOS application bundle or under `/usr`), or the icon theme as
+/// a last resort.
 fn logo_widget() -> gtk::Widget {
-    const CANDIDATES: [&str; 2] = [
-        concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../data/io.github.theflyingjay.LinuxSCP.png"
-        ),
-        "/usr/share/icons/hicolor/512x512/apps/io.github.theflyingjay.LinuxSCP.png",
-    ];
-    for path in CANDIDATES {
-        if std::path::Path::new(path).is_file() {
-            let picture = gtk::Picture::for_filename(path);
+    use std::path::PathBuf;
+
+    const INSTALLED: &str = "icons/hicolor/512x512/apps/io.github.theflyingjay.LinuxSCP.png";
+    let mut candidates = vec![PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../data/io.github.theflyingjay.LinuxSCP.png"
+    ))];
+    if let Some(share) = linuxscp::bundle::share_dir() {
+        candidates.push(share.join(INSTALLED));
+    }
+    candidates.push(PathBuf::from("/usr/share").join(INSTALLED));
+    for path in candidates {
+        if path.is_file() {
+            let picture = gtk::Picture::for_filename(&path);
             picture.set_content_fit(gtk::ContentFit::Contain);
             picture.set_size_request(160, 160);
             return picture.upcast();

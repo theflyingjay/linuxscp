@@ -20,7 +20,7 @@ PORT=2299
 PORT_ONE_SESSION=2297
 PORT_TWO_SESSIONS=2298
 SFTP_SERVER=$(for c in /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server \
-    /usr/lib/ssh/sftp-server; do [ -x "$c" ] && echo "$c" && break; done)
+    /usr/lib/ssh/sftp-server /usr/libexec/sftp-server; do [ -x "$c" ] && echo "$c" && break; done)
 
 start() {
     stop 2>/dev/null || true

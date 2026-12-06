@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  LinuxSCP.app/Contents/Info.plist. scripts/build-macos-app.sh fills in
+  @VERSION@ and @MINIMUM_SYSTEM@, the oldest macOS that every program and
+  library in the bundle was built for.
+-->
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>linuxscp</string>
+    <key>CFBundleIconFile</key>
+    <string>LinuxSCP</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.theflyingjay.LinuxSCP</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>LinuxSCP</string>
+    <key>CFBundleDisplayName</key>
+    <string>LinuxSCP</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>@MINIMUM_SYSTEM@</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>GPL-3.0-or-later</string>
+    <!-- What macOS shows when it asks whether the app may see these places. -->
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>LinuxSCP lists the files in this folder and copies them to and from your servers.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>LinuxSCP lists the files in this folder and copies them to and from your servers.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>LinuxSCP lists the files in this folder and copies them to and from your servers.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>LinuxSCP lists the files on this disk and copies them to and from your servers.</string>
+    <key>NSNetworkVolumesUsageDescription</key>
+    <string>LinuxSCP lists the files on this network disk and copies them to and from your servers.</string>
+</dict>
+</plist>

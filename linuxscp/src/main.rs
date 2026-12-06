@@ -8,6 +8,11 @@ use gtk::glib;
 pub(crate) const APP_ID: &str = "io.github.theflyingjay.LinuxSCP";
 
 fn main() -> glib::ExitCode {
+    // On a Mac: point GTK at the files in the application bundle. Before
+    // anything else, while this is still the only thread.
+    #[cfg(target_os = "macos")]
+    linuxscp::bundle::prepare_gtk();
+
     // Logging first: i18n::init warns about an unusable saved language, and
     // that warning needs a subscriber to go anywhere.
     tracing_subscriber::fmt()
@@ -154,6 +159,10 @@ fn register_icon_search_paths() {
     };
     let theme = gtk::IconTheme::for_display(&display);
     theme.add_search_path(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/icons"));
+    // The macOS application bundle brings its icons along.
+    if let Some(share) = linuxscp::bundle::share_dir() {
+        theme.add_search_path(share.join("icons"));
+    }
     if let Ok(exe) = std::env::current_exe() {
         // ../../data/icons relative to target/<profile>/linuxscp.
         if let Some(root) = exe

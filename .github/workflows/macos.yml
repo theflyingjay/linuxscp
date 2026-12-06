@@ -1,0 +1,97 @@
+name: macOS
+
+# Builds LinuxSCP for the Mac and checks it on one: the unit tests, saved
+# passwords in a keychain, the SFTP tests against the Mac's own sshd, and
+# then the finished app, started with Homebrew out of the way so that it
+# can only use what is inside it.
+#
+# Built on macos-15 on purpose, not -latest: the libraries in the app come
+# from Homebrew, which builds them for the macOS it runs on, so the app
+# needs at least the macOS of the machine that built it.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  app:
+    name: App (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: This Mac
+        run: |
+          sw_vers
+          uname -m
+          ssh -V
+
+      - name: Install GTK, libadwaita and the packaging tools
+        run: brew install gtk4 libadwaita adwaita-icon-theme gettext pkgconf dylibbundler
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        # The gettext crate links Homebrew's libintl.
+        run: |
+          GETTEXT_DIR="$(brew --prefix gettext)"
+          echo "GETTEXT_DIR=$GETTEXT_DIR" >> "$GITHUB_ENV"
+          GETTEXT_DIR="$GETTEXT_DIR" cargo build --all
+
+      - name: Unit tests
+        run: cargo test --all
+
+      - name: Saved passwords go through the keychain
+        # A keychain of its own, so that nothing has to ask for permission.
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/linuxscp-test.keychain-db"
+          security create-keychain -p test "$KEYCHAIN"
+          security set-keychain-settings "$KEYCHAIN"
+          security unlock-keychain -p test "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN"
+          security default-keychain -d user -s "$KEYCHAIN"
+          cargo test -p linuxscp --lib -- --ignored a_secret_round_trips_through_the_keychain
+
+      - name: SFTP tests against this Mac's own sshd
+        # As in CI on Linux: the helper the Build step made goes on PATH for
+        # the test programs to find.
+        run: |
+          export PATH="$PWD/target/debug:$PATH"
+          ./scripts/test-server.sh start
+          cargo test -p linuxscp --test sftp_roundtrip --test connect_auth --test ppk_import -- --ignored --test-threads=1
+          ./scripts/test-server.sh stop
+
+      - name: Build the app and its disk image
+        run: scripts/build-macos-app.sh
+
+      - name: Allow screenshots
+        # macOS asks once before the first screen capture; answer it.
+        run: |
+          screencapture -x "$RUNNER_TEMP/warm.png" || true
+          sleep 3
+          osascript -e 'tell application "System Events" to tell (first process whose name contains "UserNotificationCenter") to click button "Allow" of window 1' || true
+
+      - name: Start the app with Homebrew out of the way
+        run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          mkdir -p shots
+          HIDE_HOMEBREW=1 SCREENSHOT=shots/app.png scripts/test-macos-app.sh target/macos/LinuxSCP.app "$VERSION"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-app
+          path: |
+            target/macos/*.dmg
+            target/macos/dylibbundler.log
+            shots/
+          if-no-files-found: warn
+          retention-days: 7

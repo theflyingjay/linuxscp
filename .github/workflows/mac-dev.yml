@@ -1,0 +1,31 @@
+name: Mac (work in progress)
+
+# Scratch: runs the macOS workflow for every push to the branch the Mac
+# port is being written on. Removed before the branch becomes a pull
+# request.
+
+on:
+  push:
+    branches: ["mac/port"]
+
+permissions:
+  contents: read
+
+jobs:
+  # The lock file with the Keychain crate in it, made on a machine whose
+  # cargo can reach crates.io.
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo update --workspace
+      - run: git diff --stat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cargo-lock
+          path: Cargo.lock
+
+  macos:
+    uses: ./.github/workflows/macos.yml

@@ -1159,7 +1159,11 @@ impl App {
             if this.window.visible_dialog().is_some() {
                 return glib::Propagation::Proceed;
             }
-            let ctrl = modifier.contains(gtk::gdk::ModifierType::CONTROL_MASK);
+            // On a Mac the Command key does what Control does elsewhere.
+            // Both work there.
+            let ctrl = modifier.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                || (cfg!(target_os = "macos")
+                    && modifier.contains(gtk::gdk::ModifierType::META_MASK));
 
             // Don't steal keys while typing in an entry.
             let editing =
@@ -2020,8 +2024,69 @@ impl App {
     }
 }
 
+/// Open a terminal window on macOS, in a folder or running a command (full
+/// argv): in Terminal, or in the terminal application named in the settings.
+#[cfg(target_os = "macos")]
+fn spawn_terminal(
+    configured: Option<&str>,
+    workdir: Option<&str>,
+    command: Option<Vec<String>>,
+) -> std::io::Result<()> {
+    let app = configured.unwrap_or("Terminal");
+    let mut open = std::process::Command::new("/usr/bin/open");
+    open.arg("-a").arg(app);
+    match command {
+        // A terminal application runs a .command file in a new window.
+        Some(argv) => open.arg(command_file(&argv)?),
+        // Opened with a folder, it starts a shell there.
+        None => open.arg(workdir.unwrap_or(".")),
+    };
+    // `open` hands over to the application and returns at once.
+    let status = open.status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!("open -a {app}: {status}")))
+    }
+}
+
+/// Write the script that runs `argv` to a file only this user can read, for
+/// a terminal application to run. The script removes the file when it runs.
+#[cfg(target_os = "macos")]
+fn command_file(argv: &[String]) -> std::io::Result<std::path::PathBuf> {
+    use std::io::Write as _;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    let dir = dirs::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("linuxscp")
+        .join("terminal");
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)?;
+    let path = dir.join(format!(
+        "linuxscp-{}-{}.command",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    // One that an earlier process with this id never got to run.
+    let _ = std::fs::remove_file(&path);
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o700)
+        .open(&path)?;
+    file.write_all(ssh::terminal::script(argv).as_bytes())?;
+    Ok(path)
+}
+
 /// Launch a terminal emulator, optionally in a working directory or running
 /// a command (full argv). Tries a configured terminal first, then common ones.
+#[cfg(not(target_os = "macos"))]
 fn spawn_terminal(
     configured: Option<&str>,
     workdir: Option<&str>,

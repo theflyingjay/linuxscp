@@ -51,6 +51,16 @@ pub fn command(spec: &ConnectSpec, dir: &str) -> Vec<String> {
     argv
 }
 
+/// A shell script that runs `argv`, for a terminal that is handed a file
+/// to run rather than a command line. macOS's Terminal is one: it runs a
+/// `.command` file in a new window. The script is for one use and removes
+/// itself before it does anything else.
+#[cfg(any(target_os = "macos", test))]
+pub fn script(argv: &[String]) -> String {
+    let words: Vec<String> = argv.iter().map(|word| shell_quote(word)).collect();
+    format!("#!/bin/sh\nrm -f -- \"$0\"\nexec {}\n", words.join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,6 +147,43 @@ mod tests {
         }
         std::fs::remove_dir(&dir).unwrap();
         assert!(tried.contains(&"sh"), "no /bin/sh to test with?");
+    }
+
+    /// The script hands every word on unchanged, whatever is in it, and is
+    /// gone once it has run.
+    #[test]
+    fn script_runs_the_command_and_removes_itself() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let argv: Vec<String> = [
+            "/bin/sh",
+            "-c",
+            r#"for word in "$@"; do printf '[%s]\n' "$word"; done"#,
+            "name",
+            "it's",
+            "two  words",
+            "$HOME `id` \"quoted\"",
+            "-n",
+            "",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+
+        let path = std::env::temp_dir().join(format!(
+            "linuxscp term {}'s script.command",
+            std::process::id()
+        ));
+        std::fs::write(&path, script(&argv)).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let output = std::process::Command::new(&path).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "[it's]\n[two  words]\n[$HOME `id` \"quoted\"]\n[-n]\n[]\n"
+        );
+        assert!(!path.exists(), "the script is still there");
     }
 
     fn find_in_path(bin: &str) -> Option<std::path::PathBuf> {

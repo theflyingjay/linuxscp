@@ -17,6 +17,9 @@
 # starts, whichever the system has: Xvfb, mutter as a headless Wayland
 # compositor (RHEL 10 has no X server), or GTK's own Broadway display.
 # Needs dbus-run-session unless a session bus is already there.
+#
+# On macOS there is nothing to start: the app draws on the screen of the
+# session this runs in, and uses no session bus.
 set -eu
 
 VERSION=""
@@ -73,7 +76,11 @@ fi
 # The display. Xvfb and Broadway can be started right here; a Wayland
 # compositor wants the session bus, so it is started further down, inside it.
 COMPOSITOR=""
-if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+MACOS=0
+[ "$(uname -s)" != Darwin ] || MACOS=1
+if [ "$MACOS" -eq 1 ]; then
+    echo "smoke-test: display: the screen of this Mac"
+elif [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
     echo "smoke-test: display: the one of this session"
 elif command -v Xvfb >/dev/null 2>&1; then
     number=99
@@ -126,12 +133,17 @@ if [ "$COMPOSITOR" = mutter ]; then
     done
     export WAYLAND_DISPLAY=smoke-test-0 GDK_BACKEND=wayland
 fi
-exec timeout 120 "$@"
+if command -v timeout >/dev/null 2>&1; then
+    exec timeout 120 "$@"
+fi
+# macOS has no timeout. An alarm set before the app is started is kept by
+# it, and ends it when the time is up.
+exec perl -e 'alarm shift; exec @ARGV or die "cannot run $ARGV[0]: $!\n"' 120 "$@"
 EOF
 chmod +x "$WORK/run"
 
 status=0
-if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || [ "$MACOS" -eq 1 ]; then
     "$WORK/run" "$WORK" "$COMPOSITOR" "$@" >"$OUT" 2>"$ERR" || status=$?
 else
     command -v dbus-run-session >/dev/null 2>&1 || { echo "smoke-test: dbus-run-session not found" >&2; exit 2; }
