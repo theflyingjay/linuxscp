@@ -16,12 +16,16 @@
 # SIGN_IDENTITY  the certificate to sign with, by name, for instance
 #                "Developer ID Application: Jane Doe (ABCDE12345)".
 #                Default "-": an ad hoc signature, enough to run the app on
-#                the Mac that built it. Any other Mac refuses to open it.
+#                the Mac that built it. Any other Mac refuses to open it
+#                as downloaded.
 # OUT_DIR        where the results go (default: target/macos)
 #
-# Output: OUT_DIR/LinuxSCP.app and OUT_DIR/LinuxSCP-<version>-<arch>.dmg.
-# The disk image still has to be notarized (scripts/notarize-macos.sh)
-# before a Mac opens it without complaint.
+# Output: OUT_DIR/LinuxSCP.app, and the disk image:
+#   OUT_DIR/LinuxSCP-<version>-<arch>.dmg           signed with a certificate
+#   OUT_DIR/LinuxSCP-<version>-<arch>-unsigned.dmg  with the ad hoc signature
+# A signed one still has to be notarized (scripts/notarize-macos.sh) before
+# a Mac opens it without complaint. Only a disk image under the first name
+# is ever attached to a release (scripts/release-files.sh).
 set -euo pipefail
 umask 022
 
@@ -185,7 +189,11 @@ codesign --verify --deep --strict "$APP"
 echo "   the signature verifies"
 
 echo ">> Disk image"
-DMG="$OUT_DIR/LinuxSCP-$VERSION-$ARCH.dmg"
+if [ "$SIGN_IDENTITY" = "-" ]; then
+    DMG="$OUT_DIR/LinuxSCP-$VERSION-$ARCH-unsigned.dmg"
+else
+    DMG="$OUT_DIR/LinuxSCP-$VERSION-$ARCH.dmg"
+fi
 IMAGE_ROOT="$(mktemp -d)"
 ditto "$APP" "$IMAGE_ROOT/LinuxSCP.app"
 ln -s /Applications "$IMAGE_ROOT/Applications"

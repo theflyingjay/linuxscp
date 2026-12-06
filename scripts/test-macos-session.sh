@@ -81,8 +81,10 @@ cat > "$SETTINGS" <<EOF
 EOF
 
 echo ">> Start the app, as the Finder would"
+# GDK_DEBUG=events: the app's log then says which keys and clicks reached
+# it, for when a step below does not do what it should.
 env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" TMPDIR="${TMPDIR:-/tmp}" \
-    PATH=/usr/bin:/bin:/usr/sbin:/sbin LINUXSCP_SPLASH_MS=0 \
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin LINUXSCP_SPLASH_MS=0 GDK_DEBUG=events \
     "$APP/Contents/MacOS/linuxscp" > "$SHOTS/app.log" 2>&1 &
 APP_PID=$!
 cleanup() {
@@ -104,12 +106,38 @@ sleep 1
 osascript -e "tell application \"System Events\" to tell (first process whose unix id is $APP_PID) to get {position, size} of window 1" || true
 shot site-manager
 
-# Places in the window, measured from its corner (the layout is the same
-# as on Linux, where these were read off screenshots).
+# Places in the window, measured from its corner. They are for the size
+# the window has on CI's Mac, whose screen is 1024 by 768: the window is
+# then 1024 wide. Read off the pictures this script takes.
 at() { echo "$((X + $1)),$((Y + $2))"; }
-SITE_ROW="$(at "${SITE_ROW_X:-488}" "${SITE_ROW_Y:-200}")"
-LOCAL_FIRST="$(at "${LOCAL_FIRST_X:-105}" "${LOCAL_FIRST_Y:-211}")"
-REMOTE_FIRST="$(at "${REMOTE_FIRST_X:-747}" "${REMOTE_FIRST_Y:-211}")"
+ROW_HEIGHT=20
+SITE_ROW="$(at 438 185)"
+LOCAL_FIRST="$(at 90 204)"
+LOCAL_EMPTY="$(at 260 400)"
+REMOTE_FIRST="$(at 600 204)"
+REMOTE_SECOND="$(at 600 $((204 + ROW_HEIGHT)))"
+REMOTE_EMPTY="$(at 780 400)"
+
+# copy_to_other_pane OTHER_PANE CHECK...: copy the selected file to the
+# other pane, and wait for CHECK to come true. F5 is the app's key for it.
+# A function key from a script does not always arrive as one, so if
+# nothing happens the script falls back to what else the app offers for
+# the same thing: copy, then paste into the other pane. Says which it was.
+copy_to_other_pane() {
+    local other="$1"
+    shift
+    cliclick kp:f5
+    if wait_for 8 "$@"; then echo "F5"; return 0; fi
+    osascript -e 'tell application "System Events" to key code 96' || true
+    if wait_for 8 "$@"; then echo "F5, sent by System Events"; return 0; fi
+    cliclick kd:cmd t:c ku:cmd
+    sleep 0.5
+    cliclick "c:$other"
+    sleep 0.5
+    cliclick kd:cmd t:v ku:cmd
+    if wait_for 15 "$@"; then echo "copy and paste (a scripted F5 did not arrive)"; return 0; fi
+    return 1
+}
 
 echo ">> Connect: double-click the saved site"
 cliclick "dc:$SITE_ROW"
@@ -124,9 +152,8 @@ shot connected
 echo ">> Upload: select the local file, F5"
 cliclick "c:$LOCAL_FIRST"
 sleep 0.5
-cliclick kp:f5
-if wait_for 20 cmp "$LOCAL/a-two-megabytes.bin" "$REMOTE/a-two-megabytes.bin"; then
-    ok "upload: the file on the server is byte-identical"
+if HOW="$(copy_to_other_pane "$REMOTE_EMPTY" cmp "$LOCAL/a-two-megabytes.bin" "$REMOTE/a-two-megabytes.bin")"; then
+    ok "upload: the file on the server is byte-identical (by $HOW)"
 else
     bad "upload: $REMOTE/a-two-megabytes.bin is missing or differs"
 fi
@@ -135,12 +162,10 @@ shot uploaded
 
 echo ">> Download: select note.txt on the server, F5"
 # After the upload the server's list is: a-two-megabytes.bin, note.txt.
-REMOTE_SECOND="$(at "${REMOTE_FIRST_X:-747}" "$((${REMOTE_FIRST_Y:-211} + ${ROW_HEIGHT:-22}))")"
 cliclick "c:$REMOTE_SECOND"
 sleep 0.5
-cliclick kp:f5
-if wait_for 20 cmp "$REMOTE/note.txt" "$LOCAL/note.txt"; then
-    ok "download: the local copy is byte-identical"
+if HOW="$(copy_to_other_pane "$LOCAL_EMPTY" cmp "$REMOTE/note.txt" "$LOCAL/note.txt")"; then
+    ok "download: the local copy is byte-identical (by $HOW)"
 else
     bad "download: $LOCAL/note.txt is missing or differs"
 fi
@@ -216,8 +241,10 @@ fi
 sleep 2
 shot terminal-remote
 
-echo "---- messages of the app ----"
-cat "$SHOTS/app.log"
+echo "---- keys that reached the app ----"
+grep -i -E 'key (press|release)' "$SHOTS/app.log" | head -n 60 || true
+echo "---- messages of the app, without its record of events ----"
+grep -v -E '^(Gdk-Message|\(linuxscp:[0-9]+\): Gdk-Message)' "$SHOTS/app.log" | head -n 60 || true
 if [ "$FAILED" -ne 0 ]; then
     echo "test-macos-session: FAILED (pictures of every step are in $SHOTS)" >&2
     exit 1
