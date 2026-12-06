@@ -383,6 +383,51 @@ dependencies, run `make flatpak-sources` to regenerate it — CI fails if it's s
 `scripts/test-package.sh`: it installs the file for the current user, starts the app
 off-screen with the self-check, and removes it again. CI runs it on x86-64 and ARM64.
 
+## macOS (beta)
+
+LinuxSCP also builds and runs as a Mac app, for macOS 15 and newer on Apple Silicon.
+**There is no download yet.** macOS only opens a downloaded app that is signed with an
+Apple Developer ID and notarized by Apple, and that step is still to come. Until then
+you can build the app yourself (below).
+
+"Beta" is meant literally. The app is built and put through its paces on a Mac for
+every change: the unit tests, the SFTP tests, and a scripted session that connects,
+copies a file each way, edits a file on a server and opens a terminal. But that Mac is
+GitHub's, and the session is a script. Nobody has used it by hand yet.
+
+It is the same app. What is different on a Mac:
+
+- **Everything it needs is inside it.** GTK, libadwaita and the other libraries come in
+  the app, about 50 MB; nothing has to be installed first. It uses the `ssh` of macOS.
+- **⌘ works like Ctrl** in the shortcuts [above](#keyboard-shortcuts); Ctrl works too. On a
+  Mac keyboard the function keys (`F5` to copy, and so on) need `fn` held down, unless
+  you have set them to act as function keys.
+- **Saved passwords** go to your keychain.
+- **"Open Terminal Here"** opens Terminal.
+- **Editing** opens the file in your default text editor, which is TextEdit until you
+  choose another.
+- **Drawn without the graphics card.** On the Mac it was checked on, GTK's accelerated
+  drawing left the window black, so the app uses GTK's plain one. `GSK_RENDERER=gl` in
+  the environment switches it back.
+
+To build it, on a Mac with [Homebrew](https://brew.sh) and Rust
+([rustup](https://rustup.rs)):
+
+```bash
+brew install gtk4 libadwaita adwaita-icon-theme gettext pkgconf dylibbundler
+scripts/build-macos-app.sh        # target/macos/LinuxSCP.app, and a disk image of it
+open target/macos/LinuxSCP.app
+```
+
+The app built this way has an ad hoc signature: it runs on the Mac that built it, and
+another Mac refuses it as a download. `SIGN_IDENTITY` and `scripts/notarize-macos.sh`
+are for a Developer ID certificate; the Release workflow uses them once the Apple
+secrets are set, and only then attaches the disk image to a release.
+
+`scripts/test-macos-app.sh` starts the built app the way a Mac that has nothing
+installed would, and `scripts/test-macos-session.sh` is the scripted session. Both are
+what CI runs, in the "macOS" workflow.
+
 ## Development & testing
 
 Unit tests run anywhere. The end-to-end SFTP and SCP tests use a throwaway local sshd:
