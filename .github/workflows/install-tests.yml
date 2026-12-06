@@ -5,7 +5,7 @@ name: Install tests
 # and removes the package again (scripts/test-package.sh).
 #
 # Two callers: Packages, for the packages just built in the same run, and
-# Release, after publishing, for the files behind the download links.
+# Release, after publishing, for the files as a visitor downloads them.
 #
 # The images are not pinned to a release where the distribution keeps
 # moving (Fedora, Tumbleweed, Arch): a new Fedora should be noticed here
@@ -17,9 +17,15 @@ on:
       source:
         description: >-
           Where the packages come from: "artifacts" for the ones built in
-          this run, "release" for the downloads of the latest release.
+          this run, "release" for the public downloads of a release.
         type: string
         default: artifacts
+      tag:
+        description: >-
+          With "release": the tag of the release to test. Empty for the
+          latest release, which is where the website's links lead.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -84,6 +90,9 @@ jobs:
             artifact: flatpak-aarch64
             asset: linuxscp_aarch64.flatpak
     runs-on: ${{ matrix.runner }}
+    # A test takes a minute or two, and several times that when a
+    # distribution's mirror is slow. This stops one that hangs.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -94,12 +103,23 @@ jobs:
           name: ${{ matrix.artifact }}
           path: package
 
-      - name: Download the package from the latest release
+      - name: Download the package from the release, as a visitor does
         if: inputs.source == 'release'
+        # Without a token, and under the name that is the same in every
+        # release: the file the website and the README link to.
+        env:
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ matrix.asset }}
         run: |
+          if [ -n "$TAG" ]; then
+            URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
+          else
+            URL="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$ASSET"
+          fi
           mkdir package
-          curl -fL --retry 3 -o "package/${{ matrix.asset }}" \
-            "https://github.com/${{ github.repository }}/releases/latest/download/${{ matrix.asset }}"
+          echo "Downloading $URL"
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "package/$ASSET" "$URL"
+          sha256sum "package/$ASSET"
 
       - name: Install, start and remove it on ${{ matrix.system }}
         if: ${{ !matrix.flatpak }}
