@@ -10,7 +10,7 @@ APP_ID = io.github.theflyingjay.LinuxSCP
 DOMAIN = linuxscp
 LANGS = $(patsubst po/%.po,%,$(wildcard po/*.po))
 
-.PHONY: all build release install uninstall test deb flatpak-sources clean mo pot check-po
+.PHONY: all build release install uninstall test stage deb rpm pacman flatpak-sources clean mo pot check-po
 
 all: release
 
@@ -51,8 +51,19 @@ install: release mo
 	done
 	@echo "Installed LinuxSCP to $(PREFIX)"
 
+# The packages. Each one is made from the files scripts/stage.sh lays out
+# under target/stage, so they all install the same things.
+stage:
+	./scripts/stage.sh
+
 deb:
 	./scripts/build-deb.sh
+
+rpm:
+	./scripts/build-rpm.sh
+
+pacman:
+	./scripts/build-pacman.sh
 
 # The Flatpak builds offline from the crates pinned in this file; rerun after
 # any dependency change (CI fails if it drifts from Cargo.lock).

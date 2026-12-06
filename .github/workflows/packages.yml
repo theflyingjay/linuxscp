@@ -1,0 +1,142 @@
+name: Packages
+
+# Builds every package LinuxSCP is released as, and proves that each one
+# installs and starts on the systems it is for. CI calls this for every pull
+# request and every push to main, and Release calls it for the tag. So a
+# version is only cut from a commit whose packages all built and started,
+# and is only published with packages that did so again.
+#
+# The program is compiled once per architecture, and the .deb, the .rpm and
+# the pacman package are all made from that one build (scripts/stage.sh).
+#
+# The build runs on ubuntu-24.04 (not -latest) on purpose: a program needs at
+# least the glibc of the machine it was built on, and 24.04 keeps that at
+# what Debian 13, Ubuntu 24.04, RHEL 10 and everything newer have, which
+# matches the app's real minimum (GTK4 >= 4.12, libadwaita >= 1.5).
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.machine }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            machine: x86_64
+            deb_arch: amd64
+          - runner: ubuntu-24.04-arm
+            machine: aarch64
+            deb_arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK4, libadwaita and libsecret
+        # gettext provides msgfmt, for compiling the translation catalogs
+        # into the packages. It is not on the runner image.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libsecret-1-dev gettext build-essential
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build, stage the files, and make the .deb
+        run: make deb
+
+      - name: Pack the staged files for the other package formats
+        run: tar -C target/stage -czf linuxscp-stage-${{ matrix.machine }}.tar.gz usr
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.deb_arch }}
+          path: target/deb/linuxscp_*_${{ matrix.deb_arch }}.deb
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage-${{ matrix.machine }}
+          path: linuxscp-stage-${{ matrix.machine }}.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  rpm:
+    name: RPM (${{ matrix.machine }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            machine: x86_64
+          - runner: ubuntu-24.04-arm
+            machine: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage-${{ matrix.machine }}
+
+      - name: Build the .rpm in a Fedora container
+        # Nothing is compiled here: the spec packs the staged files.
+        run: |
+          mkdir stage out
+          tar -C stage -xzf linuxscp-stage-${{ matrix.machine }}.tar.gz
+          docker run --rm -v "$PWD:/work" -w /work fedora:latest sh -ec '
+            dnf install -y --setopt=install_weak_deps=False rpm-build
+            OUT_DIR=/work/out scripts/build-rpm.sh /work/stage
+            rpm -qp --requires /work/out/*.rpm'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm-${{ matrix.machine }}
+          path: out/linuxscp-*.rpm
+          if-no-files-found: error
+
+  pacman:
+    name: pacman package (x86_64)
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage-x86_64
+
+      - name: Build the pacman package in an Arch container
+        # Nothing is compiled here: the PKGBUILD packs the staged files.
+        # makepkg refuses to run as root, hence the user.
+        run: |
+          mkdir stage out
+          tar -C stage -xzf linuxscp-stage-x86_64.tar.gz
+          docker run --rm -v "$PWD:/work" -w /work archlinux:latest sh -ec '
+            pacman -Syu --noconfirm --needed base-devel
+            useradd -m builder
+            install -d -o builder /out
+            runuser -u builder -- env OUT_DIR=/out scripts/build-pacman.sh /work/stage
+            cp /out/linuxscp-*.pkg.tar.zst /work/out/
+            pacman -Qip /work/out/linuxscp-*.pkg.tar.zst'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pacman-x86_64
+          path: out/linuxscp-*.pkg.tar.zst
+          if-no-files-found: error
+
+  install:
+    name: Install
+    needs: [build, rpm, pacman]
+    uses: ./.github/workflows/install-tests.yml

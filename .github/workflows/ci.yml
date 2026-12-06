@@ -63,3 +63,9 @@ jobs:
           ./scripts/test-server.sh start
           cargo test -p linuxscp --test sftp_roundtrip --test scp_roundtrip --test connect_auth --test ppk_import -- --ignored --test-threads=1
           ./scripts/test-server.sh stop
+
+  # Every package, built and then installed and started on its distribution.
+  # Auto Release waits for this workflow, so no version is cut from a commit
+  # whose packages do not all build and start.
+  packages:
+    uses: ./.github/workflows/packages.yml
