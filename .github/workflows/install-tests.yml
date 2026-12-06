@@ -1,0 +1,100 @@
+name: Install tests
+
+# Installs each package with its distribution's own package manager in a
+# clean container, starts the app there off-screen and has it check itself,
+# and removes the package again (scripts/test-package.sh).
+#
+# Two callers: Packages, for the packages just built in the same run, and
+# Release, after publishing, for the files behind the download links.
+#
+# The images are not pinned to a release where the distribution keeps
+# moving (Fedora, Tumbleweed, Arch): a new Fedora should be noticed here
+# first. A system is only offered on the website if it is in this list.
+
+on:
+  workflow_call:
+    inputs:
+      source:
+        description: >-
+          Where the packages come from: "artifacts" for the ones built in
+          this run, "release" for the downloads of the latest release.
+        type: string
+        default: artifacts
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Debian 13
+            image: debian:13
+            runner: ubuntu-24.04
+            artifact: deb-amd64
+            asset: linuxscp_amd64.deb
+          - system: Ubuntu 24.04
+            image: ubuntu:24.04
+            runner: ubuntu-24.04
+            artifact: deb-amd64
+            asset: linuxscp_amd64.deb
+          - system: Ubuntu 24.04 (ARM64)
+            image: ubuntu:24.04
+            runner: ubuntu-24.04-arm
+            artifact: deb-arm64
+            asset: linuxscp_arm64.deb
+          - system: Fedora
+            image: fedora:latest
+            runner: ubuntu-24.04
+            artifact: rpm-x86_64
+            asset: linuxscp_x86_64.rpm
+          - system: Fedora (ARM64)
+            image: fedora:latest
+            runner: ubuntu-24.04-arm
+            artifact: rpm-aarch64
+            asset: linuxscp_aarch64.rpm
+          - system: AlmaLinux 10
+            image: almalinux:10
+            runner: ubuntu-24.04
+            artifact: rpm-x86_64
+            asset: linuxscp_x86_64.rpm
+          - system: openSUSE Tumbleweed
+            image: opensuse/tumbleweed
+            runner: ubuntu-24.04
+            artifact: rpm-x86_64
+            asset: linuxscp_x86_64.rpm
+          - system: Arch Linux
+            image: archlinux:latest
+            runner: ubuntu-24.04
+            artifact: pacman-x86_64
+            asset: linuxscp_x86_64.pkg.tar.zst
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the package built in this run
+        if: inputs.source == 'artifacts'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: package
+
+      - name: Download the package from the latest release
+        if: inputs.source == 'release'
+        run: |
+          mkdir package
+          curl -fL --retry 3 -o "package/${{ matrix.asset }}" \
+            "https://github.com/${{ github.repository }}/releases/latest/download/${{ matrix.asset }}"
+
+      - name: Install, start and remove it on ${{ matrix.system }}
+        # The app must report the version of the checked-out source: for a
+        # release, that is the tag.
+        run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          FILE="$(find package -type f | head -n 1)"
+          echo "Testing $FILE, expecting version $VERSION"
+          docker run --rm -v "$PWD:/work" -w /work "${{ matrix.image }}" \
+            sh scripts/test-package.sh "/work/$FILE" "$VERSION"

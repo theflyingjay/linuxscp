@@ -1,0 +1,24 @@
+# Packs files that scripts/stage.sh has already laid out; it compiles
+# nothing. The binaries are the ones built and tested for every other
+# package, so they go in as they are: not stripped, and without a debug
+# package. scripts/build-pacman.sh runs this:
+#
+#   LINUXSCP_VERSION=0.8.0 LINUXSCP_STAGE=/path/to/stage makepkg --nodeps
+#
+# This is not an AUR recipe: it has no sources and builds nothing.
+
+pkgname=linuxscp
+pkgver="${LINUXSCP_VERSION:?set LINUXSCP_VERSION to the version being packaged}"
+pkgrel=1
+pkgdesc="Commander-style SFTP client for GNOME"
+arch=('x86_64')
+url="https://github.com/theflyingjay/linuxscp"
+license=('GPL-3.0-or-later')
+depends=('gtk4' 'libadwaita' 'libsecret' 'openssh' 'hicolor-icon-theme')
+options=('!strip' '!debug')
+
+package() {
+    cp -a --no-preserve=ownership \
+        "${LINUXSCP_STAGE:?set LINUXSCP_STAGE to the directory scripts/stage.sh filled}/usr" \
+        "$pkgdir/usr"
+}

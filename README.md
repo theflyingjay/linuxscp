@@ -260,18 +260,31 @@ Install system-wide (binary, desktop file, icon, metainfo):
 sudo make install
 ```
 
-## Building a .deb yourself
+## Building the packages yourself
 
-The prebuilt packages in the [Install](#install) section are built on Ubuntu 24.04 by CI.
-To build one locally from a release build (no debhelper needed, just `dpkg-deb`):
+The prebuilt packages are made by CI. The program is compiled once per architecture, on
+Ubuntu 24.04, and every package format is put together from that one build, so they all
+install the same files. To build one locally:
 
 ```bash
-make deb            # or: ./scripts/build-deb.sh
+make deb       # target/deb/linuxscp_<version>_<arch>.deb                  needs dpkg-deb
+make rpm       # target/rpm/linuxscp-<version>-1.<arch>.rpm                needs rpmbuild
+make pacman    # target/pacman/linuxscp-<version>-1-x86_64.pkg.tar.zst     needs makepkg
 ```
 
-This produces `target/deb/linuxscp_<version>_<arch>.deb` with the binaries, the
-desktop entry, AppStream metainfo, and the app icon rendered at every hicolor
-size (16–512 px). Library dependencies are computed automatically with
+Each of them starts with `scripts/stage.sh`, which builds in release mode and lays out
+what a package installs: the binaries, the desktop entry, AppStream metainfo, the app
+icon rendered at every hicolor size (16–512 px), the completion sound and the compiled
+translations. The `.rpm` and the pacman package can also be made where there is no Rust,
+from files staged elsewhere: `scripts/build-rpm.sh <stage dir>`.
+
+`scripts/test-package.sh <package file>` installs a package with the system's package
+manager, starts the app off-screen with the self-check described under
+[Development & testing](#development--testing), and removes it again. It is meant for a
+throwaway container, which is how CI runs it for every package on Debian 13, Ubuntu
+24.04, Fedora, AlmaLinux 10, openSUSE Tumbleweed and Arch Linux.
+
+For the `.deb`, library dependencies are computed automatically with
 `dpkg-shlibdeps`, and `openssh-client` is added since LinuxSCP drives the system
 `ssh`. Install it with:
 
