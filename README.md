@@ -293,6 +293,13 @@ manager, starts the app off-screen with the self-check described under
 throwaway container, which is how CI runs it for every package on Debian 13, Ubuntu
 24.04, Fedora, AlmaLinux 10, openSUSE Tumbleweed and Arch Linux.
 
+A release is made by the Release workflow, from a `v*` tag. It builds and tests the
+packages as above, attaches them to a draft release, and publishes the draft only when
+every file is on it, so the download links never lead to a release that is missing one.
+Then it downloads the published files and tests them once more. `scripts/release-files.sh`
+is the list of what a release carries. A tag with a suffix, such as `v1.2.3-rc1`, is a
+rehearsal: everything runs, and the release is left as a draft.
+
 For the `.deb`, library dependencies are computed automatically with
 `dpkg-shlibdeps`, and `openssh-client` is added since LinuxSCP drives the system
 `ssh`. Install it with:

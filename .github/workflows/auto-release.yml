@@ -3,7 +3,8 @@ name: Auto Release
 # Cuts a release automatically once CI passes on main: bumps the version
 # (scripts/cut-release.sh), records the commit subjects since the last tag
 # as release notes in the AppStream metainfo, commits "Release vX.Y.Z",
-# tags it, and dispatches the Release workflow that builds the .debs.
+# tags it, and so starts the Release workflow, which builds, tests and
+# publishes the packages.
 #
 # Steer it from the pushed head commit's message:
 #   [release:minor]  bump the minor version instead (new features)
