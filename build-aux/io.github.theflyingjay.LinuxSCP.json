@@ -24,7 +24,7 @@
             "CARGO_NET_OFFLINE": "true"
         }
     },
-    "comment": "The app runs the ssh that comes with the runtime, inside the sandbox. It reads ~/.ssh (config, keys, known_hosts) through its access to the home folder and reaches the ssh agent through the ssh-auth socket. Saved passwords go to the host keyring over org.freedesktop.secrets, and pulseaudio is for the completion chime. It has no way to run programs outside the sandbox, which is why Open Terminal Here is not offered in the Flatpak. The translations stay in the app (separate-locales off): the language can be picked in Preferences, whatever the languages of the system are.",
+    "//": "The app runs the ssh that comes with the runtime, inside the sandbox. It reads ~/.ssh (config, keys, known_hosts) through its access to the home folder and reaches the ssh agent through the ssh-auth socket. Saved passwords go to the host keyring over org.freedesktop.secrets, and pulseaudio is for the completion chime. It has no way to run programs outside the sandbox, which is why Open Terminal Here is not offered in the Flatpak. The translations stay in the app (separate-locales off): the language can be picked in Preferences, whatever the languages of the system are.",
     "modules": [
         {
             "name": "linuxscp",

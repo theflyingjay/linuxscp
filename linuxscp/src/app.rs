@@ -111,8 +111,13 @@ impl App {
         hidden_btn.set_tooltip_text(Some(&tr!("Show hidden files (Ctrl+H)")));
         header.pack_end(&hidden_btn);
 
+        // A Flatpak has no terminal emulator to open (see `sandbox`).
+        let can_open_terminal = !linuxscp::sandbox::is_flatpak();
+
         let menu = gtk::gio::Menu::new();
-        menu.append(Some(&tr!("Open Terminal Here")), Some("win.terminal"));
+        if can_open_terminal {
+            menu.append(Some(&tr!("Open Terminal Here")), Some("win.terminal"));
+        }
         menu.append(Some(&tr!("Save as Site…")), Some("win.bookmark"));
         menu.append(Some(&tr!("Preferences")), Some("win.preferences"));
         menu.append(Some(&tr!("Keyboard Shortcuts")), Some("win.shortcuts"));
@@ -123,10 +128,12 @@ impl App {
             .build();
         header.pack_end(&menu_btn);
 
-        let terminal_btn = gtk::Button::from_icon_name("utilities-terminal-symbolic");
-        terminal_btn.set_tooltip_text(Some(&tr!("Open terminal here (Ctrl+T)")));
-        terminal_btn.set_action_name(Some("win.terminal"));
-        header.pack_start(&terminal_btn);
+        if can_open_terminal {
+            let terminal_btn = gtk::Button::from_icon_name("utilities-terminal-symbolic");
+            terminal_btn.set_tooltip_text(Some(&tr!("Open terminal here (Ctrl+T)")));
+            terminal_btn.set_action_name(Some("win.terminal"));
+            header.pack_start(&terminal_btn);
+        }
 
         // Session tabs (WinSCP-style): a strip under the header plus the
         // view that shows the selected tab's dual-pane workspace. See
@@ -1046,7 +1053,7 @@ impl App {
     fn show_shortcuts(&self) {
         // Descriptions are translated eagerly so the message ids stay
         // literals that extraction tools can see.
-        let shortcuts: Vec<(&str, String)> = vec![
+        let mut shortcuts: Vec<(&str, String)> = vec![
             ("Tab", tr!("Switch active pane")),
             ("Enter", tr!("Open directory")),
             ("Double-click / Enter", tr!("Edit file in text editor")),
@@ -1069,8 +1076,10 @@ impl App {
                 "Up / Down",
                 tr!("Pick a suggested folder in the path (Enter opens it)"),
             ),
-            ("Ctrl+T", tr!("Open terminal here")),
         ];
+        if !linuxscp::sandbox::is_flatpak() {
+            shortcuts.push(("Ctrl+T", tr!("Open terminal here")));
+        }
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
         list.add_css_class("boxed-list");
         let group = adw::PreferencesGroup::new();
@@ -1189,7 +1198,7 @@ impl App {
                 Key::d | Key::D if ctrl => {
                     this.show_bookmarks();
                 }
-                Key::t | Key::T if ctrl => {
+                Key::t | Key::T if ctrl && !linuxscp::sandbox::is_flatpak() => {
                     this.open_terminal();
                 }
                 _ => return glib::Propagation::Proceed,
