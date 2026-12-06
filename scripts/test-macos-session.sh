@@ -116,19 +116,30 @@ REMOTE_FIRST="$(at 600 204)"
 REMOTE_SECOND="$(at 600 $((204 + ROW_HEIGHT)))"
 REMOTE_EMPTY="$(at 780 400)"
 
-# copy_to_other_pane OTHER_PANE CHECK...: copy the selected file to the
-# other pane, and wait for CHECK to come true. F5 is the app's key for it.
-# A function key sent by a script does not always arrive, so it is sent a
+# copy_to_other_pane ROW OTHER_PANE CHECK...: select the file in ROW, copy
+# it to the other pane, and wait for CHECK to come true. F5 is the app's
+# key for it.
+#
+# Two things can get in the way of a script here that a person would not
+# notice: a pane that has just received a file lists its folder again and
+# forgets the selection, and a function key sent by a script does not
+# always arrive. So the file is selected anew for each try, F5 is sent a
 # second way if nothing happens, and after that the script uses what else
-# the app offers for the same thing: copy, then paste into the other
-# pane. The result says which it was.
+# the app offers for the same thing: copy, then paste into the other pane.
+# The result says which it was.
 copy_to_other_pane() {
-    local other="$1"
-    shift
+    local row="$1" other="$2"
+    shift 2
+    cliclick "c:$row"
+    sleep 0.5
     cliclick kp:f5
     if wait_for 8 "$@"; then echo "F5"; return 0; fi
+    cliclick "c:$row"
+    sleep 0.5
     osascript -e 'tell application "System Events" to key code 96' || true
-    if wait_for 8 "$@"; then echo "F5, sent by System Events"; return 0; fi
+    if wait_for 8 "$@"; then echo "F5, at the second try"; return 0; fi
+    cliclick "c:$row"
+    sleep 0.5
     cliclick kd:cmd t:c ku:cmd
     sleep 0.5
     cliclick "c:$other"
@@ -156,26 +167,22 @@ sleep 2
 shot connected
 
 echo ">> Upload: select the local file, F5"
-cliclick "c:$LOCAL_FIRST"
-sleep 0.5
-if HOW="$(copy_to_other_pane "$REMOTE_EMPTY" cmp "$LOCAL/a-two-megabytes.bin" "$REMOTE/a-two-megabytes.bin")"; then
+if HOW="$(copy_to_other_pane "$LOCAL_FIRST" "$REMOTE_EMPTY" cmp "$LOCAL/a-two-megabytes.bin" "$REMOTE/a-two-megabytes.bin")"; then
     ok "upload: the file on the server is byte-identical (by $HOW)"
 else
     bad "upload: $REMOTE/a-two-megabytes.bin is missing or differs"
 fi
-sleep 1
+sleep 3
 shot uploaded
 
 echo ">> Download: select note.txt on the server, F5"
 # After the upload the server's list is: a-two-megabytes.bin, note.txt.
-cliclick "c:$REMOTE_SECOND"
-sleep 0.5
-if HOW="$(copy_to_other_pane "$LOCAL_EMPTY" cmp "$REMOTE/note.txt" "$LOCAL/note.txt")"; then
+if HOW="$(copy_to_other_pane "$REMOTE_SECOND" "$LOCAL_EMPTY" cmp "$REMOTE/note.txt" "$LOCAL/note.txt")"; then
     ok "download: the local copy is byte-identical (by $HOW)"
 else
     bad "download: $LOCAL/note.txt is missing or differs"
 fi
-sleep 1
+sleep 3
 shot downloaded
 
 echo ">> Edit: double-click note.txt on the server"
