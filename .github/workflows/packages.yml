@@ -136,7 +136,41 @@ jobs:
           path: out/linuxscp-*.pkg.tar.zst
           if-no-files-found: error
 
+  flatpak:
+    name: Flatpak (${{ matrix.machine }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            machine: x86_64
+          - runner: ubuntu-24.04-arm
+            machine: aarch64
+    runs-on: ${{ matrix.runner }}
+    # The Flatpak is its own build: the program is compiled inside the GNOME
+    # SDK, against the runtime it will run on, from the crates pinned in
+    # build-aux/cargo-sources.json and without network access.
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: build-aux/io.github.theflyingjay.LinuxSCP.json
+          bundle: linuxscp-${{ matrix.machine }}.flatpak
+          arch: ${{ matrix.machine }}
+          cache-key: flatpak-builder-${{ matrix.machine }}-${{ hashFiles('Cargo.lock', 'build-aux/io.github.theflyingjay.LinuxSCP.json') }}
+          upload-artifact: false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-${{ matrix.machine }}
+          path: linuxscp-${{ matrix.machine }}.flatpak
+          if-no-files-found: error
+
   install:
     name: Install
-    needs: [build, rpm, pacman]
+    needs: [build, rpm, pacman, flatpak]
     uses: ./.github/workflows/install-tests.yml

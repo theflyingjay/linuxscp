@@ -71,6 +71,18 @@ jobs:
             runner: ubuntu-24.04
             artifact: pacman-x86_64
             asset: linuxscp_x86_64.pkg.tar.zst
+          # The Flatpak is installed on the runner itself, for the user,
+          # with its runtime coming from Flathub as it does for everyone.
+          - system: Flatpak
+            flatpak: true
+            runner: ubuntu-24.04
+            artifact: flatpak-x86_64
+            asset: linuxscp_x86_64.flatpak
+          - system: Flatpak (ARM64)
+            flatpak: true
+            runner: ubuntu-24.04-arm
+            artifact: flatpak-aarch64
+            asset: linuxscp_aarch64.flatpak
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -90,6 +102,7 @@ jobs:
             "https://github.com/${{ github.repository }}/releases/latest/download/${{ matrix.asset }}"
 
       - name: Install, start and remove it on ${{ matrix.system }}
+        if: ${{ !matrix.flatpak }}
         # The app must report the version of the checked-out source: for a
         # release, that is the tag.
         run: |
@@ -98,3 +111,16 @@ jobs:
           echo "Testing $FILE, expecting version $VERSION"
           docker run --rm -v "$PWD:/work" -w /work "${{ matrix.image }}" \
             sh scripts/test-package.sh "/work/$FILE" "$VERSION"
+
+      - name: Install, start and remove the Flatpak
+        if: ${{ matrix.flatpak }}
+        run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          FILE="$(find package -type f | head -n 1)"
+          echo "Testing $FILE, expecting version $VERSION"
+          sudo apt-get update
+          sudo apt-get install -y flatpak xvfb dbus-daemon
+          # Flatpak's sandbox is made of user namespaces, which Ubuntu 24.04
+          # only lets programs with an AppArmor profile create.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          scripts/test-flatpak.sh "$FILE" "$VERSION"
