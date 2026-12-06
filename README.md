@@ -13,6 +13,7 @@ Free and open source. Built for people switching from Windows to Linux.
 [![openSUSE: .rpm](https://img.shields.io/badge/openSUSE-.rpm-2ea44f?style=for-the-badge&logo=opensuse&logoColor=white)](#install)
 [![Arch Linux: package](https://img.shields.io/badge/Arch-package-2ea44f?style=for-the-badge&logo=archlinux&logoColor=white)](#install)
 [![Any other Linux: Flatpak](https://img.shields.io/badge/Any%20Linux-Flatpak-2ea44f?style=for-the-badge&logo=flatpak&logoColor=white)](#install)
+[![macOS, beta: disk image](https://img.shields.io/badge/macOS%20(beta)-.dmg-2ea44f?style=for-the-badge&logo=apple&logoColor=white)](#install)
 
 [![Latest release](https://img.shields.io/github/v/release/theflyingjay/linuxscp?style=flat-square&label=latest%20release)](https://github.com/theflyingjay/linuxscp/releases/latest)
 [![Website](https://img.shields.io/badge/website-theflyingjay.github.io%2Flinuxscp-blue?style=flat-square)](https://theflyingjay.github.io/linuxscp/)
@@ -41,6 +42,7 @@ downloaded it to. Every link is the newest release.
 | **openSUSE Tumbleweed** | [x86-64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_x86_64.rpm) · [ARM64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_aarch64.rpm) | `sudo zypper install --allow-unsigned-rpm ./linuxscp_x86_64.rpm` |
 | **Arch Linux, Manjaro, EndeavourOS** | [x86-64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_x86_64.pkg.tar.zst) | `sudo pacman -U ./linuxscp_x86_64.pkg.tar.zst` |
 | **Any other Linux**<br>the [Flatpak](#flatpak), with a few differences | [x86-64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_x86_64.flatpak) · [ARM64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_aarch64.flatpak) | `flatpak install --user ./linuxscp_x86_64.flatpak` |
+| **macOS 15 or newer, on Apple Silicon** ([beta](#macos-beta)) | [Apple Silicon](https://github.com/theflyingjay/linuxscp/releases/latest/download/LinuxSCP_arm64.dmg) | Open the disk image and drag LinuxSCP to Applications |
 
 - **x86-64 or ARM64?** Almost every desktop and laptop is x86-64. ARM64 is for the
   Raspberry Pi and ARM laptops. The commands name the x86-64 file, so use the name of the
@@ -56,7 +58,7 @@ downloaded it to. Every link is the newest release.
 
 Before a release is published, every package is installed and started on Debian 13,
 Ubuntu 24.04, Fedora, AlmaLinux 10, openSUSE Tumbleweed and Arch Linux, and the Flatpak on
-x86-64 and ARM64. Each release also carries the files under names with the version in
+x86-64 and ARM64. The Mac app is checked on a Mac, by a script. Each release also carries the files under names with the version in
 them, and their SHA-256 checksums, on the
 [releases page](https://github.com/theflyingjay/linuxscp/releases).
 
@@ -385,10 +387,10 @@ off-screen with the self-check, and removes it again. CI runs it on x86-64 and A
 
 ## macOS (beta)
 
-LinuxSCP also builds and runs as a Mac app, for macOS 15 and newer on Apple Silicon.
-**There is no download yet.** macOS only opens a downloaded app that is signed with an
-Apple Developer ID and notarized by Apple, and that step is still to come. Until then
-you can build the app yourself (below).
+LinuxSCP is also a Mac app, for macOS 15 and newer on Apple Silicon. Download the disk
+image from the [table above](#install), open it, and drag LinuxSCP to Applications. It
+is signed with an Apple Developer ID and notarized by Apple, so macOS opens it like any
+other download.
 
 "Beta" is meant literally. The app is built and put through its paces on a Mac for
 every change: the unit tests, the SFTP tests, and a scripted session that connects,
@@ -421,8 +423,8 @@ open target/macos/LinuxSCP.app
 
 The app built this way has an ad hoc signature: it runs on the Mac that built it, and
 another Mac refuses it as a download. `SIGN_IDENTITY` and `scripts/notarize-macos.sh`
-are for a Developer ID certificate; the Release workflow uses them once the Apple
-secrets are set, and only then attaches the disk image to a release.
+are for a Developer ID certificate; the Release workflow uses them, with the Apple
+secrets of this repository, for the disk image it attaches to a release.
 `scripts/apple-signing-secrets.sh` makes those secrets from the certificate, its key and
 the notarization login.
 
