@@ -10,7 +10,7 @@ APP_ID = io.github.theflyingjay.LinuxSCP
 DOMAIN = linuxscp
 LANGS = $(patsubst po/%.po,%,$(wildcard po/*.po))
 
-.PHONY: all build release install uninstall test stage deb rpm pacman flatpak-sources clean mo pot check-po
+.PHONY: all build release install uninstall test stage deb rpm pacman flatpak flatpak-sources clean mo pot check-po
 
 all: release
 
@@ -64,6 +64,11 @@ rpm:
 
 pacman:
 	./scripts/build-pacman.sh
+
+# The Flatpak is its own build, inside the GNOME SDK (needs flatpak and
+# flatpak-builder; the SDK comes from Flathub).
+flatpak:
+	./scripts/build-flatpak.sh
 
 # The Flatpak builds offline from the crates pinned in this file; rerun after
 # any dependency change (CI fails if it drifts from Cargo.lock).
