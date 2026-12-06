@@ -84,10 +84,15 @@ echo ">> Image loaders"
 # The list that tells it where they are is written from the originals,
 # with their place in the bundle in the paths.
 MODULES=()
+SEEN=" "
 for dir in "$BREW/$PIXBUF/loaders" "$(pkg-config --variable=gdk_pixbuf_moduledir gdk-pixbuf-2.0)"; do
     [ -d "$dir" ] || continue
     for module in "$dir"/*.so "$dir"/*.dylib; do
         [ -e "$module" ] || continue
+        # Homebrew has some of them under two names; one copy is enough.
+        REAL="$(realpath "$module")"
+        case "$SEEN" in *" $REAL "*) continue ;; esac
+        SEEN="$SEEN$REAL "
         [ -e "$RESOURCES/$PIXBUF/loaders/$(basename "$module")" ] && continue
         cp -L "$module" "$RESOURCES/$PIXBUF/loaders/"
         MODULES+=("$module")
@@ -101,8 +106,7 @@ else
     echo "   none found: gdk-pixbuf has its loaders built in" >&2
     : > "$RESOURCES/$PIXBUF/loaders.cache"
 fi
-ls "$RESOURCES/$PIXBUF/loaders"
-grep -c '^"' "$RESOURCES/$PIXBUF/loaders.cache" | sed 's/^/   loaders listed: /'
+echo "   $(grep -c '@executable_path' "$RESOURCES/$PIXBUF/loaders.cache" || true) loaders: $(cd "$RESOURCES/$PIXBUF/loaders" && echo *)"
 
 echo ">> Libraries"
 # Everything the program and the loaders link that is not part of macOS is
@@ -124,9 +128,12 @@ binaries() {
 echo ">> Nothing in the bundle may point outside it"
 OUTSIDE=0
 while IFS= read -r binary; do
-    # First line of otool -L is the file itself; the rest are what it loads.
+    # First line of otool -L is the file itself; the rest are what it
+    # loads, and for a library also the name it goes by itself.
+    OWN_NAME="$(otool -D "$binary" | tail -n +2)"
     LEAKS="$(otool -L "$binary" | tail -n +2 | awk '{print $1}' \
-        | grep -v -E '^(@executable_path|@rpath|@loader_path|/usr/lib/|/System/Library/)' || true)"
+        | grep -v -E '^(@executable_path|@rpath|@loader_path|/usr/lib/|/System/Library/)' \
+        | grep -v -x -F "${OWN_NAME:-no name of its own}" || true)"
     if [ -n "$LEAKS" ]; then
         echo "error: $binary loads from outside the bundle:" >&2
         while IFS= read -r leak; do echo "    $leak" >&2; done <<<"$LEAKS"
