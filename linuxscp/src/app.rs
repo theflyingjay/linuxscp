@@ -2056,7 +2056,8 @@ fn spawn_terminal(
     cmd.spawn().map(|_| ())
 }
 
-fn which(bin: &str) -> Option<std::path::PathBuf> {
+/// The first file named `bin` on `PATH`.
+pub(crate) fn which(bin: &str) -> Option<std::path::PathBuf> {
     std::env::var_os("PATH").and_then(|path| {
         std::env::split_paths(&path)
             .map(|p| p.join(bin))

@@ -316,6 +316,11 @@ converted keys.
 `scripts/test-server.sh run` starts the test server and launches the app pointed at it
 (host alias `testbox`; the fake `su` password is `secret123`).
 
+`LINUXSCP_SELF_CHECK=1 linuxscp` is for testing an installed copy. The app starts as
+usual, prints whether it found everything it needs (`ssh`, its askpass helper, the
+translations, the sound, its icon) and where, and quits. The exit status is 0 only if
+nothing is missing and the main window came up.
+
 ### Contributing
 
 Pull requests are welcome. `main` only accepts changes through a pull request with a

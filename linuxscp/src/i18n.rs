@@ -72,7 +72,7 @@ fn apply_saved_language() {
 /// the Makefile default) and Flatpak (`/app`) locations. A directory only
 /// wins if it actually holds one of our catalogs, so a `/usr/local` install
 /// is not shadowed by the distro package's empty `/usr/share/locale`.
-fn locale_dir() -> PathBuf {
+pub fn locale_dir() -> PathBuf {
     if let Some(dir) = override_dir(std::env::var_os("LINUXSCP_LOCALEDIR")) {
         return dir;
     }

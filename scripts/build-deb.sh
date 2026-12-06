@@ -1,78 +1,37 @@
 #!/usr/bin/env bash
-# Build a .deb for LinuxSCP without debhelper: compile in release mode, stage
-# the files under a FHS tree, compute dependencies, and call dpkg-deb.
+# Build a .deb for LinuxSCP without debhelper: stage the files with
+# scripts/stage.sh (which compiles in release mode), add what Debian wants on
+# top, compute dependencies, and call dpkg-deb.
 #
 #   scripts/build-deb.sh
 #
 # Output: target/deb/linuxscp_<version>_<arch>.deb
 set -euo pipefail
+# The modes of the packaged files must not depend on who runs this.
+umask 022
 
 cd "$(dirname "$0")/.."
 
-APP_ID="io.github.theflyingjay.LinuxSCP"
 PKG="linuxscp"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 ARCH="$(dpkg --print-architecture)"
 MAINTAINER="${DEB_MAINTAINER:-Jacob Petrosky <theflyingjay@gmail.com>}"
 
+# The files every package format installs, under <stage>/usr.
+FILES="$(scripts/stage.sh)"
+
 # Resolve the real target directory (respects CARGO_TARGET_DIR and configs).
 TARGET_DIR="$(cargo metadata --format-version 1 --no-deps 2>/dev/null \
     | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')"
 TARGET_DIR="${TARGET_DIR:-target}"
-RELEASE="$TARGET_DIR/release"
 
 STAGE="$TARGET_DIR/deb/${PKG}_${VERSION}_${ARCH}"
 OUT="$TARGET_DIR/deb/${PKG}_${VERSION}_${ARCH}.deb"
 
-echo ">> Building release binaries"
-cargo build --release --all
-
-echo ">> Verifying transparent app icons"
-for png in "data/$APP_ID.png" data/icons/hicolor/*/apps/"$APP_ID.png"; do
-    # PNG IHDR byte 25 is the color type: 6 means truecolor with alpha.
-    COLOR_TYPE="$(od -An -t u1 -j 25 -N 1 "$png" | tr -d ' ')"
-    if [ "$COLOR_TYPE" != "6" ]; then
-        echo "error: $png is not an RGBA PNG (PNG color type: $COLOR_TYPE)" >&2
-        exit 1
-    fi
-done
-
-echo ">> Validating AppStream metadata"
-if command -v appstreamcli >/dev/null 2>&1; then
-    # --no-net: the GitHub URLs may not exist yet; that must not fail builds.
-    appstreamcli validate --no-net "data/$APP_ID.metainfo.xml"
-else
-    echo "   appstreamcli not found, skipping"
-fi
-
 echo ">> Staging files in $STAGE"
 rm -rf "$STAGE"
-install -Dm755 "$RELEASE/linuxscp"              "$STAGE/usr/bin/linuxscp"
-install -Dm755 "$RELEASE/linuxscp-askpass"      "$STAGE/usr/bin/linuxscp-askpass"
-install -Dm644 "data/$APP_ID.desktop"           "$STAGE/usr/share/applications/$APP_ID.desktop"
-install -Dm644 "data/$APP_ID.metainfo.xml"      "$STAGE/usr/share/metainfo/$APP_ID.metainfo.xml"
-
-# Ship every rendered icon size so the launcher, dock and window all look sharp.
-for png in data/icons/hicolor/*/apps/"$APP_ID.png"; do
-    dir="$(basename "$(dirname "$(dirname "$png")")")"
-    install -Dm644 "$png" "$STAGE/usr/share/icons/hicolor/$dir/apps/$APP_ID.png"
-done
-
-# Transfer-completion sound.
-install -Dm644 data/sounds/success.mp3 "$STAGE/usr/share/linuxscp/sounds/success.mp3"
-
-# Compiled translations, one .mo per language under the system locale dir.
-if ! command -v msgfmt >/dev/null 2>&1; then
-    echo "error: msgfmt not found; install gettext to build the translations" >&2
-    exit 1
-fi
-for po in po/*.po; do
-    [ -e "$po" ] || continue
-    lang="$(basename "$po" .po)"
-    mo="$TARGET_DIR/${lang}.mo"
-    msgfmt --check -o "$mo" "$po"
-    install -Dm644 "$mo" "$STAGE/usr/share/locale/$lang/LC_MESSAGES/$PKG.mo"
-done
+mkdir -p "$STAGE"
+cp -a "$FILES/usr" "$STAGE/usr"
 
 # Debian policy: copyright file, plus a changelog.
 install -Dm644 LICENSE "$STAGE/usr/share/doc/$PKG/copyright"
