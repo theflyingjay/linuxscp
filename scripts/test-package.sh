@@ -33,6 +33,9 @@ fi
 case "$PACKAGE" in
     *.deb)
         export DEBIAN_FRONTEND=noninteractive
+        # The official Ubuntu container tells dpkg to leave out translations
+        # and documentation. An Ubuntu installation does not.
+        rm -f /etc/dpkg/dpkg.cfg.d/excludes
         apt-get update -q
         # Without the recommended packages: what the package declares as
         # needed has to be enough.
