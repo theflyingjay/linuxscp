@@ -116,7 +116,7 @@ impl Notifier {
 }
 
 /// Locate `success.mp3`: dev tree first, then the installed data dir.
-fn sound_path() -> Option<PathBuf> {
+pub fn sound_path() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = vec![
         PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),

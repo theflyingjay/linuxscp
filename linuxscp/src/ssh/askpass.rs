@@ -119,7 +119,7 @@ pub(crate) fn socket_dir() -> PathBuf {
 
 /// The helper lives next to our own binary in the build tree and in /usr/bin
 /// when installed; fall back to PATH.
-fn helper_path() -> Option<PathBuf> {
+pub fn helper_path() -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         // Also look one level up: test binaries live in target/debug/deps.
         for dir in exe.ancestors().skip(1).take(2) {

@@ -1,10 +1,11 @@
 mod app;
+mod self_check;
 mod ui;
 
 use adw::prelude::*;
 use gtk::glib;
 
-const APP_ID: &str = "io.github.theflyingjay.LinuxSCP";
+pub(crate) const APP_ID: &str = "io.github.theflyingjay.LinuxSCP";
 
 fn main() -> glib::ExitCode {
     // Logging first: i18n::init warns about an unusable saved language, and
@@ -47,6 +48,10 @@ fn main() -> glib::ExitCode {
                 // WinSCP-style login: open the site list over the main
                 // window so a saved site (and its directory) is one click.
                 app.open_site_manager_active();
+                // A package test: report what was found, then quit.
+                if self_check::requested() {
+                    self_check::schedule(&app.window);
+                }
             }
         };
 
@@ -64,7 +69,11 @@ fn main() -> glib::ExitCode {
         // Keep the App alive for the lifetime of the window.
         std::mem::forget(app);
     });
-    application.run()
+    let status = application.run();
+    if self_check::failed() {
+        return glib::ExitCode::FAILURE;
+    }
+    status
 }
 
 /// App-level CSS (splash window styling, compact list rows).
