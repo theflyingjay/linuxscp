@@ -1,9 +1,18 @@
-name: macOS
+name: macOS app
 
 # Builds LinuxSCP for the Mac and checks it on one: the unit tests, saved
 # passwords in a keychain, the SFTP tests against the Mac's own sshd, and
-# then the finished app, started with Homebrew out of the way so that it
-# can only use what is inside it.
+# then the finished app. The app is started with Homebrew out of the way,
+# so that it can only use what is inside it, and then used by a script:
+# connect, copy a file each way, edit a file on the server, open a
+# terminal.
+#
+# With `sign`, and where the Apple secrets are set, the app is signed with
+# the Developer ID certificate, the disk image is notarized by Apple, and
+# then it is put through what a Mac does to a download. Only that disk
+# image can become part of a release. Without them the app gets an ad hoc
+# signature, which is enough for every check above, and its disk image is
+# kept with the run for seven days under a name that says "unsigned".
 #
 # Built on macos-15 on purpose, not -latest: the libraries in the app come
 # from Homebrew, which builds them for the macOS it runs on, so the app
@@ -11,6 +20,33 @@ name: macOS
 
 on:
   workflow_call:
+    inputs:
+      sign:
+        description: >-
+          Sign with the Developer ID certificate and have Apple notarize
+          the disk image, if the Apple secrets are set.
+        type: boolean
+        default: false
+    secrets:
+      MACOS_CERTIFICATE_P12:
+        description: The Developer ID Application certificate and its key, as base64 of a .p12 file.
+        required: false
+      MACOS_CERTIFICATE_PASSWORD:
+        description: The password of that .p12 file.
+        required: false
+      APPLE_ID:
+        description: The Apple account that notarizes.
+        required: false
+      APPLE_TEAM_ID:
+        description: The team the certificate belongs to.
+        required: false
+      APPLE_APP_PASSWORD:
+        description: An app-specific password of that Apple account.
+        required: false
+    outputs:
+      signed:
+        description: '"true" when the disk image was signed and notarized.'
+        value: ${{ jobs.app.outputs.signed }}
 
 permissions:
   contents: read
@@ -22,7 +58,9 @@ jobs:
   app:
     name: App (Apple Silicon)
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 75
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,7 +71,8 @@ jobs:
           ssh -V
 
       - name: Install GTK, libadwaita and the packaging tools
-        run: brew install gtk4 libadwaita adwaita-icon-theme gettext pkgconf dylibbundler
+        # cliclick clicks and types for the scripted session further down.
+        run: brew install gtk4 libadwaita adwaita-icon-theme gettext pkgconf dylibbundler cliclick
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -69,12 +108,67 @@ jobs:
           cargo test -p linuxscp --test sftp_roundtrip --test connect_auth --test ppk_import -- --ignored --test-threads=1
           ./scripts/test-server.sh stop
 
+      - name: Is this build signed?
+        id: signing
+        env:
+          SIGN: ${{ inputs.sign }}
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+        run: |
+          if [ "$SIGN" = "true" ] && [ -n "$CERTIFICATE" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Signing with the Developer ID certificate, and notarizing."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "An ad hoc signature: good for this Mac, not for a release."
+          fi
+
+      - name: The signing certificate, into a keychain of its own
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/linuxscp-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" \
+            -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign >/dev/null
+          rm "$RUNNER_TEMP/certificate.p12"
+          # Lets codesign use the key without a dialog asking for permission.
+          security set-key-partition-list -S apple-tool:,apple: -s \
+            -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          # Next to the keychains already searched, the test one included.
+          security list-keychains -d user | tr -d '" ' > "$RUNNER_TEMP/keychains"
+          xargs security list-keychains -d user -s "$KEYCHAIN" < "$RUNNER_TEMP/keychains"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1)"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::MACOS_CERTIFICATE_P12 holds no Developer ID Application certificate with its key"
+            exit 1
+          fi
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
       - name: Build the app and its disk image
+        # Signed with SIGN_IDENTITY if the step above set it.
         run: scripts/build-macos-app.sh
+
+      - name: Have Apple notarize the disk image
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          scripts/notarize-macos.sh "target/macos/LinuxSCP-$VERSION-$(uname -m).dmg"
 
       - name: Allow screenshots
         # macOS asks once before the first screen capture; answer it.
         run: |
+          mkdir -p shots
           screencapture -x "$RUNNER_TEMP/warm.png" || true
           sleep 3
           osascript -e 'tell application "System Events" to tell (first process whose name contains "UserNotificationCenter") to click button "Allow" of window 1' || true
@@ -82,25 +176,39 @@ jobs:
       - name: Start the app with Homebrew out of the way
         run: |
           VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          mkdir -p shots
           HIDE_HOMEBREW=1 SCREENSHOT=shots/app.png scripts/test-macos-app.sh target/macos/LinuxSCP.app "$VERSION"
+
+      - name: The disk image, as a Mac treats a download
+        if: steps.signing.outputs.signed == 'true'
+        run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          HIDE_HOMEBREW=1 scripts/test-macos-download.sh "target/macos/LinuxSCP-$VERSION-$(uname -m).dmg" "$VERSION"
 
       - name: A session with the app, done by a script
         # Connects to the test sshd, copies a file each way, edits a file
         # on the server and opens a terminal, clicking and typing as a
         # person would; then checks the results on the disk.
         run: |
-          brew install cliclick
           ./scripts/test-server.sh start
           scripts/test-macos-session.sh target/macos/LinuxSCP.app shots
           ./scripts/test-server.sh stop
 
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - name: Keep the signed and notarized disk image for the release
+        if: steps.signing.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
         with:
-          name: macos-app
+          name: macos-dmg
+          path: target/macos/LinuxSCP-*.dmg
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Keep the pictures, and the unsigned disk image if that is what was built
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-checks
           path: |
-            target/macos/*.dmg
+            target/macos/*-unsigned.dmg
             target/macos/dylibbundler.log
             shots/
           if-no-files-found: warn

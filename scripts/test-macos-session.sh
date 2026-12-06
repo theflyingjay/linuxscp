@@ -81,10 +81,8 @@ cat > "$SETTINGS" <<EOF
 EOF
 
 echo ">> Start the app, as the Finder would"
-# GDK_DEBUG=events: the app's log then says which keys and clicks reached
-# it, for when a step below does not do what it should.
 env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" TMPDIR="${TMPDIR:-/tmp}" \
-    PATH=/usr/bin:/bin:/usr/sbin:/sbin LINUXSCP_SPLASH_MS=0 GDK_DEBUG=events \
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin LINUXSCP_SPLASH_MS=0 \
     "$APP/Contents/MacOS/linuxscp" > "$SHOTS/app.log" 2>&1 &
 APP_PID=$!
 cleanup() {
@@ -120,9 +118,10 @@ REMOTE_EMPTY="$(at 780 400)"
 
 # copy_to_other_pane OTHER_PANE CHECK...: copy the selected file to the
 # other pane, and wait for CHECK to come true. F5 is the app's key for it.
-# A function key from a script does not always arrive as one, so if
-# nothing happens the script falls back to what else the app offers for
-# the same thing: copy, then paste into the other pane. Says which it was.
+# A function key sent by a script does not always arrive, so it is sent a
+# second way if nothing happens, and after that the script uses what else
+# the app offers for the same thing: copy, then paste into the other
+# pane. The result says which it was.
 copy_to_other_pane() {
     local other="$1"
     shift
@@ -139,7 +138,14 @@ copy_to_other_pane() {
     return 1
 }
 
+# In front, so that what is typed goes to it.
+in_front() {
+    osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $APP_PID) to true" || true
+    sleep 1
+}
+
 echo ">> Connect: double-click the saved site"
+in_front
 cliclick "dc:$SITE_ROW"
 if wait_for 20 pgrep -f 'ssh .*testbox'; then
     ok "connected: ssh to the test server is running"
@@ -207,8 +213,7 @@ sleep 1
 shot edited
 
 echo ">> Terminal, local: Command+T with the local pane active"
-osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $APP_PID) to true" || true
-sleep 1
+in_front
 cliclick "c:$LOCAL_FIRST"
 sleep 0.5
 cliclick kd:cmd t:t ku:cmd
@@ -221,8 +226,7 @@ sleep 3
 shot terminal-local
 
 echo ">> Terminal, remote: Command+T with the server's pane active"
-osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $APP_PID) to true" || true
-sleep 1
+in_front
 cliclick "c:$REMOTE_FIRST"
 sleep 0.5
 cliclick kd:cmd t:t ku:cmd
@@ -241,10 +245,8 @@ fi
 sleep 2
 shot terminal-remote
 
-echo "---- keys that reached the app ----"
-grep -i -E 'key (press|release)' "$SHOTS/app.log" | head -n 60 || true
-echo "---- messages of the app, without its record of events ----"
-grep -v -E '^(Gdk-Message|\(linuxscp:[0-9]+\): Gdk-Message)' "$SHOTS/app.log" | head -n 60 || true
+echo "---- messages of the app ----"
+cat "$SHOTS/app.log"
 if [ "$FAILED" -ne 0 ]; then
     echo "test-macos-session: FAILED (pictures of every step are in $SHOTS)" >&2
     exit 1

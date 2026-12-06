@@ -18,6 +18,12 @@ name: Release
 # publishing runs, and the release stays a draft for someone to look at and
 # delete.
 #
+# The Mac app is built alongside (macos.yml). Its disk image is part of the
+# release when it could be signed and notarized, which takes the Apple
+# secrets. The Linux packages decide whether there is a release: if the Mac
+# app cannot be built, the release goes out without it, and the run ends
+# as failed to say so.
+#
 # The program is built on ubuntu-24.04 (not -latest) on purpose, in
 # packages.yml: a package inherits the build machine's glibc floor, and
 # 24.04 keeps the packages installable on Debian 13 "Trixie" and Ubuntu
@@ -46,14 +52,29 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     uses: ./.github/workflows/packages.yml
 
+  macos:
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/macos.yml
+    with:
+      sign: true
+    secrets:
+      MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+
   publish:
-    needs: packages
+    needs: [packages, macos]
+    # With or without the Mac app, as long as the Linux packages are there.
+    if: ${{ !cancelled() && needs.packages.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: write
     outputs:
       published: ${{ steps.publish.outputs.published }}
+      mac: ${{ steps.files.outputs.mac }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -67,14 +88,22 @@ jobs:
           path: artifacts
 
       - name: Lay out the release's files
+        id: files
         # Every package under its own name, its checksum, and a copy under
-        # the name the website links to. Fails if a package is missing.
-        run: scripts/release-files.sh collect artifacts dist
+        # the name the website links to. Fails if a Linux package is
+        # missing. The Mac disk image is taken if a signed one was built.
+        run: |
+          scripts/release-files.sh collect artifacts dist
+          if [ -e dist/LinuxSCP_arm64.dmg ]; then
+            echo "mac=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "mac=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Create the draft and attach every file
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            scripts/release-files.sh notes "$TAG" > which-file.md
+            scripts/release-files.sh notes "$TAG" dist > which-file.md
             gh release create "$TAG" --draft --verify-tag \
               --title "LinuxSCP $TAG" --generate-notes --notes-file which-file.md
           fi
@@ -120,3 +149,39 @@ jobs:
     with:
       source: release
       tag: ${{ github.ref_name }}
+
+  # The published Mac disk image, downloaded as a visitor gets it and put
+  # through what a Mac does to a download.
+  verify-macos:
+    name: verify / macOS
+    needs: publish
+    if: needs.publish.outputs.published == 'true' && needs.publish.outputs.mac == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the disk image from the release, as a visitor does
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/LinuxSCP_arm64.dmg"
+          echo "Downloading $URL"
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o LinuxSCP_arm64.dmg "$URL"
+          shasum -a 256 LinuxSCP_arm64.dmg
+
+      - name: What this Mac makes of it
+        run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          HIDE_HOMEBREW=1 scripts/test-macos-download.sh LinuxSCP_arm64.dmg "$VERSION"
+
+  # A release without the Mac app is still a release, but not a clean run.
+  macos-missing:
+    name: The Mac app was not built
+    needs: [macos, publish]
+    if: ${{ !cancelled() && needs.macos.result == 'failure' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo "::error::The Mac app could not be built or did not pass its checks, so this release has no Mac download. The Linux packages are not affected."
+          exit 1
