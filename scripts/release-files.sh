@@ -8,8 +8,10 @@
 #       Check a set of release files, for instance one downloaded from a
 #       release: every file is there, matches its checksum, and each copy
 #       is the same as the file it is a copy of.
-#   scripts/release-files.sh notes TAG
-#       Print the "Which file do I need?" part of the release notes.
+#   scripts/release-files.sh notes TAG [DIR]
+#       Print the "Which file do I need?" part of the release notes. With
+#       DIR, a set of release files, the files that are optional are
+#       mentioned if they are in it.
 #   scripts/release-files.sh list
 #       Print the stable names, one per line.
 #
@@ -23,6 +25,11 @@
 #
 # The stable names are also what .github/workflows/install-tests.yml
 # downloads when it tests a published release.
+#
+# The Mac disk image is optional: a release has it when it could be signed
+# and notarized, which takes Apple credentials. A disk image without them
+# has another name (see scripts/build-macos-app.sh) and is never part of a
+# release.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -40,6 +47,20 @@ FILES=(
     "linuxscp_x86_64.flatpak|linuxscp-${VERSION}-x86_64.flatpak"
     "linuxscp_aarch64.flatpak|linuxscp-${VERSION}-aarch64.flatpak"
 )
+# Attached when they were built.
+OPTIONAL=(
+    "LinuxSCP_arm64.dmg|LinuxSCP-${VERSION}-arm64.dmg"
+)
+MAC_DMG="LinuxSCP-${VERSION}-arm64.dmg"
+
+# True for the stable name of a file a release may be without.
+is_optional() {
+    local entry
+    for entry in "${OPTIONAL[@]}"; do
+        [ "${entry%%|*}" = "$1" ] && return 0
+    done
+    return 1
+}
 
 usage() {
     sed -n '2,/^set -euo/p' "$0" | sed -n 's/^# \{0,1\}//p' >&2
@@ -47,12 +68,18 @@ usage() {
 }
 
 collect() {
-    local from="$1" out="$2" entry stable versioned found
+    local from="$1" out="$2" entry stable versioned found required
     mkdir -p "$out"
-    for entry in "${FILES[@]}"; do
+    for entry in "${FILES[@]}" "${OPTIONAL[@]}"; do
         stable="${entry%%|*}"
         versioned="${entry##*|}"
+        required=1
+        is_optional "$stable" && required=0
         found="$(find "$from" -type f -name "$versioned")"
+        if [ -z "$found" ] && [ "$required" -eq 0 ]; then
+            echo "release-files: no $versioned was built; the release goes without it" >&2
+            continue
+        fi
         if [ -z "$found" ]; then
             echo "release-files: $versioned was not built (looked under $from)" >&2
             exit 1
@@ -70,9 +97,16 @@ collect() {
 
 check() {
     local dir="$1" entry stable versioned failed=0
-    for entry in "${FILES[@]}"; do
+    for entry in "${FILES[@]}" "${OPTIONAL[@]}"; do
         stable="${entry%%|*}"
         versioned="${entry##*|}"
+        # An optional file is either there with all that belongs to it, or
+        # not there at all.
+        if is_optional "$stable" && [ ! -e "$dir/$versioned" ] &&
+            [ ! -e "$dir/$versioned.sha256" ] && [ ! -e "$dir/$stable" ]; then
+            echo "--       $versioned is not part of this release"
+            continue
+        fi
         for file in "$versioned" "$versioned.sha256" "$stable"; do
             if [ ! -s "$dir/$file" ]; then
                 echo "MISSING  $file"
@@ -103,7 +137,7 @@ check() {
 # The name with the version for a stable name.
 versioned() {
     local entry
-    for entry in "${FILES[@]}"; do
+    for entry in "${FILES[@]}" "${OPTIONAL[@]}"; do
         if [ "${entry%%|*}" = "$1" ]; then
             printf '%s' "${entry##*|}"
             return
@@ -114,9 +148,12 @@ versioned() {
 }
 
 notes() {
-    local tag="$1" base
+    local tag="$1" dir="${2:-}" base mac=""
     base="$REPO_URL/releases/download/$tag"
     link() { printf '[%s](%s/%s)' "$2" "$base" "$(versioned "$1")"; }
+    if [ -n "$dir" ] && [ -e "$dir/$MAC_DMG" ]; then
+        mac="| macOS 15 or newer, on Apple Silicon (**beta**) | $(link LinuxSCP_arm64.dmg "Apple Silicon") | Open the disk image and drag LinuxSCP to Applications |"
+    fi
     cat <<EOF
 ## Which file do I need?
 
@@ -127,7 +164,8 @@ notes() {
 | openSUSE Tumbleweed | $(link linuxscp_x86_64.rpm x86-64) · $(link linuxscp_aarch64.rpm ARM64) | \`sudo zypper install --allow-unsigned-rpm ./$(versioned linuxscp_x86_64.rpm)\` |
 | Arch Linux, Manjaro, EndeavourOS | $(link linuxscp_x86_64.pkg.tar.zst x86-64) | \`sudo pacman -U ./$(versioned linuxscp_x86_64.pkg.tar.zst)\` |
 | Any other Linux | $(link linuxscp_x86_64.flatpak x86-64) · $(link linuxscp_aarch64.flatpak ARM64) | \`flatpak install --user ./$(versioned linuxscp_x86_64.flatpak)\` |
-
+${mac:+$mac
+}
 Almost every desktop and laptop is **x86-64**. **ARM64** is for the Raspberry Pi and ARM laptops; the commands above name the x86-64 file, so use the name of the file you downloaded.
 
 The Flatpak is the same app in a sandbox, with [a few differences]($REPO_URL#flatpak).
@@ -139,7 +177,7 @@ EOF
 case "${1:-}" in
     collect) [ $# -eq 3 ] || usage; collect "$2" "$3" ;;
     check) [ $# -eq 2 ] || usage; check "$2" ;;
-    notes) [ $# -eq 2 ] || usage; notes "$2" ;;
+    notes) [ $# -eq 2 ] || [ $# -eq 3 ] || usage; notes "$2" "${3:-}" ;;
     list) for entry in "${FILES[@]}"; do echo "${entry%%|*}"; done ;;
     *) usage ;;
 esac

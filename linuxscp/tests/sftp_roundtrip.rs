@@ -183,36 +183,13 @@ fn sftp_roundtrip_with_resume() {
         assert_eq!(link_entry.link_target.as_deref(), Some("big.bin"));
 
         // Remote listings resolve numeric uids to names via /etc/passwd.
-        // A server that keeps its users somewhere else, as macOS does, has
-        // no name for the uid there, and the uid is shown as it is.
-        let me = std::process::Command::new("id")
-            .arg("-un")
-            .output()
-            .ok()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
-        if let Some(me) = me.filter(|n| !n.is_empty()) {
-            let big = listed.iter().find(|e| e.name == "big.bin").unwrap();
-            let in_passwd = std::fs::read_to_string("/etc/passwd")
-                .is_ok_and(|file| file.lines().any(|line| line.split(':').next() == Some(&me)));
-            if in_passwd {
-                assert_eq!(
-                    big.owner.as_deref(),
-                    Some(me.as_str()),
-                    "owner should be a user name, not a uid"
-                );
-            } else {
-                use std::os::unix::fs::MetadataExt;
-                let uid = std::fs::metadata(format!("{dst_dir}/big.bin"))
-                    .unwrap()
-                    .uid()
-                    .to_string();
-                assert_eq!(
-                    big.owner.as_deref(),
-                    Some(uid.as_str()),
-                    "without a name in /etc/passwd, the owner is the uid"
-                );
-            }
-        }
+        let (me, my_group) = names_on_the_server();
+        let big = listed.iter().find(|e| e.name == "big.bin").unwrap();
+        assert_eq!(
+            big.owner.as_deref(),
+            Some(me.as_str()),
+            "the owner is shown by name where the server has one"
+        );
 
         // Recursive disk usage sees the uploaded file.
         let usage = fsops::disk_usage(remote, &listed).await.unwrap();
@@ -221,24 +198,6 @@ fn sftp_roundtrip_with_resume() {
 
         // Properties plumbing: resolve our own name to ids, then apply a
         // recursive mode + owner change to a small tree.
-        let me = String::from_utf8_lossy(
-            &std::process::Command::new("id")
-                .arg("-un")
-                .output()
-                .unwrap()
-                .stdout,
-        )
-        .trim()
-        .to_string();
-        let my_group = String::from_utf8_lossy(
-            &std::process::Command::new("id")
-                .arg("-gn")
-                .output()
-                .unwrap()
-                .stdout,
-        )
-        .trim()
-        .to_string();
         let (uid, gid) = fsops::resolve_ids(remote, Some(me.clone()), Some(my_group.clone()))
             .await
             .expect("resolving own user/group failed");
@@ -272,6 +231,37 @@ fn sftp_roundtrip_with_resume() {
 
         sessions::close(1);
     });
+}
+
+/// What the test server calls the user and the group these tests run as.
+///
+/// The app takes the names from the server's `/etc/passwd` and
+/// `/etc/group`. The server here is this machine. Where it keeps its users
+/// somewhere else, as macOS does, the app has only the numbers to show,
+/// and takes numbers where a name is asked for.
+fn names_on_the_server() -> (String, String) {
+    let id = |flag: &str| {
+        let output = std::process::Command::new("id").arg(flag).output().unwrap();
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    };
+    let listed_in = |file: &str, name: &str| {
+        std::fs::read_to_string(file).is_ok_and(|content| {
+            content
+                .lines()
+                .any(|line| line.split(':').next() == Some(name))
+        })
+    };
+    let user = if listed_in("/etc/passwd", &id("-un")) {
+        id("-un")
+    } else {
+        id("-u")
+    };
+    let group = if listed_in("/etc/group", &id("-gn")) {
+        id("-gn")
+    } else {
+        id("-g")
+    };
+    (user, group)
 }
 
 /// Downloading a deep remote tree must copy files *while* still scanning:

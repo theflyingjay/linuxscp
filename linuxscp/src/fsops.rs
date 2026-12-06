@@ -657,17 +657,72 @@ pub mod local {
         let cache = CACHE.get_or_init(Default::default);
         let mut cache = cache.lock().unwrap();
         let map = cache.entry(file.to_owned()).or_insert_with(|| {
-            std::fs::read_to_string(file)
+            #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+            let mut map = std::fs::read_to_string(file)
                 .map(|content| IdNames::parse_id_file(&content))
-                .unwrap_or_default()
+                .unwrap_or_default();
+            #[cfg(target_os = "macos")]
+            add_directory_names(file, &mut map);
+            map
         });
         f(map)
+    }
+
+    /// macOS keeps the people who use the Mac, and their groups, in its
+    /// directory service. Its `/etc/passwd` and `/etc/group` list only the
+    /// system's own accounts. This adds the rest to what the files gave.
+    #[cfg(target_os = "macos")]
+    fn add_directory_names(file: &str, map: &mut HashMap<u32, String>) {
+        let (records, id) = match file {
+            "/etc/passwd" => ("/Users", "UniqueID"),
+            "/etc/group" => ("/Groups", "PrimaryGroupID"),
+            _ => return,
+        };
+        let Ok(output) = std::process::Command::new("/usr/bin/dscl")
+            .args([".", "-list", records, id])
+            .output()
+        else {
+            return;
+        };
+        for (id, name) in parse_directory_list(&String::from_utf8_lossy(&output.stdout)) {
+            map.entry(id).or_insert(name);
+        }
+    }
+
+    /// What `dscl . -list /Users UniqueID` prints: a name and its number
+    /// on each line.
+    #[cfg(any(target_os = "macos", test))]
+    pub(super) fn parse_directory_list(listing: &str) -> Vec<(u32, String)> {
+        listing
+            .lines()
+            .filter_map(|line| {
+                let mut words = line.split_whitespace();
+                let name = words.next()?;
+                let id = words.next_back()?.parse().ok()?;
+                Some((id, name.to_owned()))
+            })
+            .collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directory_listings_give_names_for_numbers() {
+        let listing = "_www                    70\nnobody                  -2\nroot                    0\n\
+                       runner                  501\nno-number\n";
+        assert_eq!(
+            local::parse_directory_list(listing),
+            [
+                (70, "_www".to_string()),
+                // "nobody" is -2 there, which is not an id a file can have.
+                (0, "root".to_string()),
+                (501, "runner".to_string()),
+            ]
+        );
+    }
 
     #[test]
     fn path_helpers() {
