@@ -150,24 +150,29 @@ jobs:
     # The Flatpak is its own build: the program is compiled inside the GNOME
     # SDK, against the runtime it will run on, from the crates pinned in
     # build-aux/cargo-sources.json and without network access.
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
-      options: --privileged
+    #
+    # It is built on the runner itself, with the SDK from Flathub, rather
+    # than in Flathub's container image for GitHub: when that image is older
+    # than the SDK on Flathub, updating the SDK inside it fails ("Invalid
+    # cross-device link"), and a release must not depend on its age.
     steps:
       - uses: actions/checkout@v4
 
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
-        with:
-          manifest-path: build-aux/io.github.theflyingjay.LinuxSCP.json
-          bundle: linuxscp-${{ matrix.machine }}.flatpak
-          arch: ${{ matrix.machine }}
-          cache-key: flatpak-builder-${{ matrix.machine }}-${{ hashFiles('Cargo.lock', 'build-aux/io.github.theflyingjay.LinuxSCP.json') }}
-          upload-artifact: false
+      - name: Install Flatpak and its builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          # Flatpak's sandbox is made of user namespaces, which Ubuntu 24.04
+          # only lets programs with an AppArmor profile create.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Build the Flatpak
+        run: OUT_DIR=out scripts/build-flatpak.sh
 
       - uses: actions/upload-artifact@v4
         with:
           name: flatpak-${{ matrix.machine }}
-          path: linuxscp-${{ matrix.machine }}.flatpak
+          path: out/linuxscp-*.flatpak
           if-no-files-found: error
 
   install:
