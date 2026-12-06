@@ -68,20 +68,24 @@ fn apply_saved_language() {
 ///
 /// Depends on how the app was installed, so try, in order: an explicit
 /// override for packagers and debugging (`LINUXSCP_LOCALEDIR`, read when
-/// the app starts), then the distro (`/usr`), `make install` (`/usr/local`,
-/// the Makefile default) and Flatpak (`/app`) locations. A directory only
-/// wins if it actually holds one of our catalogs, so a `/usr/local` install
-/// is not shadowed by the distro package's empty `/usr/share/locale`.
+/// the app starts), then the macOS application bundle, if the app runs from
+/// one, then the distro (`/usr`), `make install` (`/usr/local`, the Makefile
+/// default) and Flatpak (`/app`) locations. A directory only wins if it
+/// actually holds one of our catalogs, so a `/usr/local` install is not
+/// shadowed by the distro package's empty `/usr/share/locale`.
 pub fn locale_dir() -> PathBuf {
     if let Some(dir) = override_dir(std::env::var_os("LINUXSCP_LOCALEDIR")) {
         return dir;
     }
 
-    let candidates = [
+    let mut candidates = vec![
         PathBuf::from("/usr/share/locale"),
         PathBuf::from("/usr/local/share/locale"),
         PathBuf::from("/app/share/locale"),
     ];
+    if let Some(share) = crate::bundle::share_dir() {
+        candidates.insert(0, share.join("locale"));
+    }
     candidates
         .iter()
         .find(|dir| has_catalog(dir))

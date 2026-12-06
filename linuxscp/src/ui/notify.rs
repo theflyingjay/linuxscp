@@ -62,7 +62,9 @@ pub fn completion_plan(
 #[derive(Clone)]
 pub struct Notifier {
     app: adw::Application,
-    /// Kept alive while a sound plays; replaced on each play.
+    /// Kept alive while a sound plays; replaced on each play. (Not used on
+    /// macOS, where the system's own player does the playing.)
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     media: Rc<RefCell<Option<gtk::MediaFile>>>,
     sound_path: Option<PathBuf>,
 }
@@ -82,6 +84,27 @@ impl Notifier {
             tracing::warn!("success sound asset not found");
             return;
         };
+        self.play(path);
+    }
+
+    /// macOS: the system's own player. GtkMediaFile plays through
+    /// GStreamer, which the application bundle does not carry.
+    #[cfg(target_os = "macos")]
+    fn play(&self, path: &std::path::Path) {
+        let path = path.to_path_buf();
+        // Its own thread, to wait for the player to finish.
+        std::thread::spawn(move || {
+            let played = std::process::Command::new("/usr/bin/afplay")
+                .arg(&path)
+                .status();
+            if let Err(err) = played {
+                tracing::warn!("sound playback error: {err}");
+            }
+        });
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn play(&self, path: &std::path::Path) {
         let media = gtk::MediaFile::for_filename(path);
         // Log decode/backend errors instead of failing silently.
         media.connect_error_notify(|m| {
@@ -115,9 +138,14 @@ impl Notifier {
     }
 }
 
-/// Locate `success.mp3`: dev tree first, then the installed data dir.
+/// Locate `success.mp3`: the macOS application bundle if the app runs from
+/// one, then the dev tree, then the installed data dir.
 pub fn sound_path() -> Option<PathBuf> {
-    let mut candidates: Vec<PathBuf> = vec![
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(share) = linuxscp::bundle::share_dir() {
+        candidates.push(share.join("linuxscp/sounds/success.mp3"));
+    }
+    candidates.extend([
         PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../data/sounds/success.mp3"
@@ -125,7 +153,7 @@ pub fn sound_path() -> Option<PathBuf> {
         PathBuf::from("/app/share/linuxscp/sounds/success.mp3"),
         PathBuf::from("/usr/share/linuxscp/sounds/success.mp3"),
         PathBuf::from("/usr/local/share/linuxscp/sounds/success.mp3"),
-    ];
+    ]);
     let exe_root = std::env::current_exe().ok().and_then(|exe| {
         exe.parent()
             .and_then(|p| p.parent())

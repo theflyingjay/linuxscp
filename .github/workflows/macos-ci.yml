@@ -1,0 +1,18 @@
+name: macOS
+
+# The Mac app, built and checked for every pull request and every push to
+# main (macos.yml). A workflow of its own rather than a job of CI: Auto
+# Release waits for CI, and the Mac app is a beta that must not hold up a
+# release of the Linux packages.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    uses: ./.github/workflows/macos.yml

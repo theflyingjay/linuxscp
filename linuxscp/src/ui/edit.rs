@@ -374,6 +374,23 @@ impl EditManager {
         });
     }
 
+    /// macOS: `open -t` is the system's way of saying "in the default text
+    /// editor, whatever kind of file this is", which is what the other
+    /// systems are asked for too.
+    #[cfg(target_os = "macos")]
+    fn launch_editor(&self, path: &Path) {
+        let opened = std::process::Command::new("/usr/bin/open")
+            .arg("-t")
+            .arg(path)
+            .status();
+        match opened {
+            Ok(status) if status.success() => {}
+            Ok(status) => self.toast(&tr!("Could not open the editor: {}", status)),
+            Err(err) => self.toast(&tr!("Could not open the editor: {}", err)),
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
     fn launch_editor(&self, path: &Path) {
         let file = gio::File::for_path(path);
         if linuxscp::sandbox::is_flatpak() {
@@ -397,6 +414,7 @@ impl EditManager {
     /// open the file, with whatever it has set for that kind of file (or
     /// after asking), and to let that application write to it: the saves
     /// are what gets uploaded.
+    #[cfg(not(target_os = "macos"))]
     fn launch_through_the_desktop(&self, file: &gio::File) {
         let launcher = gtk::FileLauncher::new(Some(file));
         // A property of GTK 4.14 and later, which every Flatpak runtime

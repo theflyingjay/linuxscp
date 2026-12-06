@@ -491,7 +491,14 @@ mod tests {
         let meta = std::fs::metadata(format!("{dir}/plain.txt")).unwrap();
         assert_eq!(plain.path, format!("{dir}/plain.txt"));
         assert_eq!((plain.size, plain.mode), (5, Some(0o640)));
-        assert_eq!(plain.mtime, Some(meta.mtime()));
+        // A GNU `ls` can be asked for the time to the second. A BSD one,
+        // as on macOS, gives it to the minute.
+        let mtime = plain.mtime.expect("a listing has modification times");
+        if cfg!(target_os = "macos") {
+            assert!((0..60).contains(&(meta.mtime() - mtime)), "{mtime}");
+        } else {
+            assert_eq!(mtime, meta.mtime());
+        }
         assert!(!plain.is_dir && !plain.is_symlink);
         // Without the server's names for them, ids are shown as they are.
         assert_eq!(plain.owner, Some(meta.uid().to_string()));

@@ -38,10 +38,6 @@ gettext-rs = { version = "0.8", features = ["gettext-system"] }
 gio = "0.21"
 glib = "0.21"
 gtk = { version = "0.10.3", package = "gtk4", features = ["v4_12"] }
-# Secret Service client (gnome-keyring etc.) via GNOME's C library. Needs
-# libsecret-1-dev to build; the runtime library ships with every GNOME
-# desktop and the Flatpak runtime.
-libsecret = "0.8"
 russh-sftp = "4.0.0"
 serde = "1.0.228"
 serde_json = "1.0.150"
@@ -52,6 +48,19 @@ tokio-util = "0.7.18"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.23.4", features = ["v4"] }
+
+# Where saved passwords and passphrases go (src/secrets.rs and
+# src/secrets_macos.rs).
+#
+# Everywhere but on macOS: the Secret Service (gnome-keyring etc.) through
+# GNOME's C library. Needs libsecret-1-dev to build; the runtime library
+# ships with every GNOME desktop and the Flatpak runtime.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+libsecret = "0.8"
+
+# On macOS: the login keychain.
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
 
 [dev-dependencies]
 # The paused clock, for unit tests of timeouts that run to minutes. A feature

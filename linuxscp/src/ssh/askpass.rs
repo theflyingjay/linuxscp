@@ -227,6 +227,30 @@ fn classify(prompt: &str) -> PromptKind {
     }
 }
 
+/// True if a process with this id is running.
+#[cfg(target_os = "linux")]
+fn process_exists(pid: i32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
+/// True if a process with this id is running, where there is no `/proc` to
+/// look in (macOS). `kill -0` sends nothing and fails when the process is
+/// gone, or is somebody else's, which for a socket of ours comes to the
+/// same thing: the process that made it is not there any more. If `kill`
+/// itself cannot be run, nothing is known and nothing gets removed.
+#[cfg(not(target_os = "linux"))]
+fn process_exists(pid: i32) -> bool {
+    std::process::Command::new("/bin/kill")
+        .arg("-0")
+        .arg(pid.to_string())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(true)
+}
+
 /// Remove stale sockets from previous runs (crashes, SIGKILL): the askpass
 /// ones made here and the control sockets of the `mux` module, whose names
 /// carry the pid of the process that made them in the same place.
@@ -243,9 +267,55 @@ pub fn cleanup_stale_sockets(dir: &Path) {
             .and_then(|rest| rest.split_once('-'))
             .and_then(|(pid, _)| pid.parse::<i32>().ok());
         // If the owning process is gone, the socket is stale.
-        let stale = pid.is_some_and(|pid| !Path::new(&format!("/proc/{pid}")).exists());
+        let stale = pid.is_some_and(|pid| !process_exists(pid));
         if stale {
             let _ = std::fs::remove_file(entry.path());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The id of a process that has just ended.
+    fn ended_process() -> i32 {
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        child.wait().unwrap();
+        pid
+    }
+
+    #[test]
+    fn only_the_sockets_of_ended_processes_are_removed() {
+        let gone = ended_process();
+        let own = std::process::id();
+        assert!(process_exists(own as i32));
+        assert!(!process_exists(gone));
+
+        let dir = std::env::temp_dir().join(format!("linuxscp-sockets-{own}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: String| {
+            let path = dir.join(name);
+            std::fs::write(&path, b"").unwrap();
+            path
+        };
+        let stale_askpass = file(format!("askpass-{gone}-0.sock"));
+        let stale_mux = file(format!("mux-{gone}-3.sock"));
+        let live_askpass = file(format!("askpass-{own}-0.sock"));
+        let live_mux = file(format!("mux-{own}-1.sock"));
+        // Not one of ours by its name: left alone whatever it is.
+        let other = file("notes.txt".to_string());
+        let unnumbered = file("askpass-.sock".to_string());
+
+        cleanup_stale_sockets(&dir);
+
+        assert!(!stale_askpass.exists() && !stale_mux.exists());
+        assert!(live_askpass.exists() && live_mux.exists());
+        assert!(other.exists() && unnumbered.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

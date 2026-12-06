@@ -79,19 +79,26 @@ if [ "$STAGE" = "$TARGET_DIR/stage" ]; then
     rm -rf "$STAGE"
 fi
 
-install -Dm755 "$RELEASE/linuxscp"         "$ROOT/bin/linuxscp"
-install -Dm755 "$RELEASE/linuxscp-askpass" "$ROOT/bin/linuxscp-askpass"
-install -Dm644 "data/$APP_ID.desktop"      "$ROOT/share/applications/$APP_ID.desktop"
-install -Dm644 "data/$APP_ID.metainfo.xml" "$ROOT/share/metainfo/$APP_ID.metainfo.xml"
+# install MODE FILE DESTINATION, making the directories on the way. GNU's
+# install has -D for that; the one on macOS does not.
+put() {
+    mkdir -p "$(dirname "$3")"
+    install -m "$1" "$2" "$3"
+}
+
+put 755 "$RELEASE/linuxscp"         "$ROOT/bin/linuxscp"
+put 755 "$RELEASE/linuxscp-askpass" "$ROOT/bin/linuxscp-askpass"
+put 644 "data/$APP_ID.desktop"      "$ROOT/share/applications/$APP_ID.desktop"
+put 644 "data/$APP_ID.metainfo.xml" "$ROOT/share/metainfo/$APP_ID.metainfo.xml"
 
 # Ship every rendered icon size so the launcher, dock and window all look sharp.
 for png in data/icons/hicolor/*/apps/"$APP_ID.png"; do
     dir="$(basename "$(dirname "$(dirname "$png")")")"
-    install -Dm644 "$png" "$ROOT/share/icons/hicolor/$dir/apps/$APP_ID.png"
+    put 644 "$png" "$ROOT/share/icons/hicolor/$dir/apps/$APP_ID.png"
 done
 
 # Transfer-completion sound.
-install -Dm644 data/sounds/success.mp3 "$ROOT/share/linuxscp/sounds/success.mp3"
+put 644 data/sounds/success.mp3 "$ROOT/share/linuxscp/sounds/success.mp3"
 
 # Compiled translations, one .mo per language under the locale dir.
 for po in po/*.po; do
@@ -99,7 +106,7 @@ for po in po/*.po; do
     lang="$(basename "$po" .po)"
     mo="$TARGET_DIR/${lang}.mo"
     msgfmt --check -o "$mo" "$po"
-    install -Dm644 "$mo" "$ROOT/share/locale/$lang/LC_MESSAGES/linuxscp.mo"
+    put 644 "$mo" "$ROOT/share/locale/$lang/LC_MESSAGES/linuxscp.mo"
 done
 
 echo "$STAGE"
