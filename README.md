@@ -299,16 +299,63 @@ penguin icon and "LinuxSCP" launcher show up in the app grid immediately.
 
 ## Flatpak
 
+The Flatpak is the same app in a sandbox, for distributions that have no package of
+their own above. It brings its own `ssh` (the one in the GNOME runtime) and is allowed
+to see your home folder, your ssh agent, the network, and your desktop's keyring and
+sound. Nothing else of your system: it cannot run the programs installed there.
+
+Your `~/.ssh` is used as it is: `config` with its aliases, `ProxyJump` and
+`IdentityFile`, your keys, and `known_hosts`. Keys held by your ssh agent work, and so
+do the app's own prompts for a key's passphrase. Saved passwords stay behind your
+desktop's keyring. SFTP and SCP sessions, transfers and elevation are the same, since
+they happen between `ssh` and the server.
+
+What is different from the other packages:
+
+- **No "Open Terminal Here".** A Flatpak cannot start your system's terminal, so the
+  button, the menu entry and `Ctrl+T` are not there.
+- **Editing goes through your desktop.** Double-clicking a file asks your desktop to
+  open it. The desktop uses the application it has for that kind of file, and asks you
+  which one the first few times. The other packages always start your text editor.
+  Saving uploads the file either way.
+- **The local pane sees your home folder only.** Not `/mnt`, not `/media`, not an
+  external drive. To let it see more, name the folder once:
+
+  ```bash
+  flatpak override --user --filesystem=/media --filesystem=/run/media io.github.theflyingjay.LinuxSCP
+  ```
+
+- **Its sites and settings are its own.** They are kept under
+  `~/.var/app/io.github.theflyingjay.LinuxSCP`, apart from those of a LinuxSCP installed
+  from another package.
+
+What does not work in the Flatpak:
+
+- A `ProxyCommand` or `Match exec` in `~/.ssh/config` that runs a program installed on
+  your system. The sandbox does not have that program.
+- Settings in your system's `/etc/ssh`. The sandbox has its own.
+- A FIDO2 security key plugged into the computer: the sandbox has no access to USB
+  devices.
+- Kerberos (GSSAPI) logins: the runtime's `ssh` is built without them.
+
+If one of these matters to you, use the package for your distribution or
+[build from source](#building-from-source).
+
+To build the Flatpak yourself, with `flatpak` and `flatpak-builder` installed:
+
 ```bash
-flatpak-builder --user --install build build-aux/io.github.theflyingjay.LinuxSCP.json
+make flatpak                                      # target/flatpak/linuxscp-<version>-<arch>.flatpak
+flatpak install --user target/flatpak/linuxscp-*.flatpak
 ```
 
-The Flatpak reaches the host's `ssh`, keys and agent via the host portal, so your
-`~/.ssh/config` continues to work inside the sandbox.
-
-The build runs offline: `build-aux/cargo-sources.json` pins every crate from
+The app is compiled inside the GNOME SDK, which is downloaded from Flathub the first
+time. The build itself runs offline: `build-aux/cargo-sources.json` pins every crate from
 `Cargo.lock` so flatpak-builder can fetch them up front. After changing
 dependencies, run `make flatpak-sources` to regenerate it — CI fails if it's stale.
+
+`scripts/test-flatpak.sh <file>` is the Flatpak's counterpart of
+`scripts/test-package.sh`: it installs the file for the current user, starts the app
+off-screen with the self-check, and removes it again. CI runs it on x86-64 and ARM64.
 
 ## Development & testing
 

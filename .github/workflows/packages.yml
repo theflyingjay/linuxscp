@@ -136,7 +136,46 @@ jobs:
           path: out/linuxscp-*.pkg.tar.zst
           if-no-files-found: error
 
+  flatpak:
+    name: Flatpak (${{ matrix.machine }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            machine: x86_64
+          - runner: ubuntu-24.04-arm
+            machine: aarch64
+    runs-on: ${{ matrix.runner }}
+    # The Flatpak is its own build: the program is compiled inside the GNOME
+    # SDK, against the runtime it will run on, from the crates pinned in
+    # build-aux/cargo-sources.json and without network access.
+    #
+    # It is built on the runner itself, with the SDK from Flathub, rather
+    # than in Flathub's container image for GitHub: when that image is older
+    # than the SDK on Flathub, updating the SDK inside it fails ("Invalid
+    # cross-device link"), and a release must not depend on its age.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Flatpak and its builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          # Flatpak's sandbox is made of user namespaces, which Ubuntu 24.04
+          # only lets programs with an AppArmor profile create.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Build the Flatpak
+        run: OUT_DIR=out scripts/build-flatpak.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-${{ matrix.machine }}
+          path: out/linuxscp-*.flatpak
+          if-no-files-found: error
+
   install:
     name: Install
-    needs: [build, rpm, pacman]
+    needs: [build, rpm, pacman, flatpak]
     uses: ./.github/workflows/install-tests.yml

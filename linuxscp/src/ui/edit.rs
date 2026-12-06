@@ -375,6 +375,11 @@ impl EditManager {
     }
 
     fn launch_editor(&self, path: &Path) {
+        let file = gio::File::for_path(path);
+        if linuxscp::sandbox::is_flatpak() {
+            self.launch_through_the_desktop(&file);
+            return;
+        }
         // Always the text editor — WinSCP opens everything (even images)
         // in the editor on double-click.
         let Some(app) = gio::AppInfo::default_for_type("text/plain", false) else {
@@ -382,10 +387,35 @@ impl EditManager {
             return;
         };
         let context = gtk::prelude::WidgetExt::display(&self.window).app_launch_context();
-        let file = gio::File::for_path(path);
         if let Err(err) = app.launch(&[file], Some(&context)) {
             self.toast(&tr!("Could not open the editor: {}", err));
         }
+    }
+
+    /// Open `file` from inside a Flatpak, where the applications of the
+    /// desktop can be neither seen nor started. The desktop is asked to
+    /// open the file, with whatever it has set for that kind of file (or
+    /// after asking), and to let that application write to it: the saves
+    /// are what gets uploaded.
+    fn launch_through_the_desktop(&self, file: &gio::File) {
+        let launcher = gtk::FileLauncher::new(Some(file));
+        // A property of GTK 4.14 and later, which every Flatpak runtime
+        // this is built for has. Set by name, so that the build outside
+        // the sandbox goes on needing no more than GTK 4.12.
+        if launcher.find_property("writable").is_some() {
+            launcher.set_property("writable", true);
+        }
+        let toasts = self.toasts.clone();
+        launcher.launch(Some(&self.window), gio::Cancellable::NONE, move |result| {
+            match result {
+                Ok(()) => {}
+                // Closing the "open with" dialog is an answer, not an error.
+                Err(err) if err.matches(gtk::DialogError::Dismissed) => {}
+                Err(err) => {
+                    toasts.add_toast(adw::Toast::new(&tr!("Could not open the editor: {}", err)));
+                }
+            }
+        });
     }
 
     fn toast(&self, message: &str) {
