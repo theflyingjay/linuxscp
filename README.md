@@ -8,8 +8,11 @@
 
 Free and open source. Built for people switching from Windows to Linux.
 
-[![Download .deb for x86-64](https://img.shields.io/badge/Download-.deb%20for%20x86--64-2ea44f?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_amd64.deb)
-[![Download .deb for ARM64](https://img.shields.io/badge/Download-.deb%20for%20ARM64-2ea44f?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_arm64.deb)
+[![Debian and Ubuntu: .deb](https://img.shields.io/badge/Debian%20%2F%20Ubuntu-.deb-2ea44f?style=for-the-badge&logo=debian&logoColor=white)](#install)
+[![Fedora and RHEL: .rpm](https://img.shields.io/badge/Fedora%20%2F%20RHEL-.rpm-2ea44f?style=for-the-badge&logo=fedora&logoColor=white)](#install)
+[![openSUSE: .rpm](https://img.shields.io/badge/openSUSE-.rpm-2ea44f?style=for-the-badge&logo=opensuse&logoColor=white)](#install)
+[![Arch Linux: package](https://img.shields.io/badge/Arch-package-2ea44f?style=for-the-badge&logo=archlinux&logoColor=white)](#install)
+[![Any other Linux: Flatpak](https://img.shields.io/badge/Any%20Linux-Flatpak-2ea44f?style=for-the-badge&logo=flatpak&logoColor=white)](#install)
 
 [![Latest release](https://img.shields.io/github/v/release/theflyingjay/linuxscp?style=flat-square&label=latest%20release)](https://github.com/theflyingjay/linuxscp/releases/latest)
 [![Website](https://img.shields.io/badge/website-theflyingjay.github.io%2Flinuxscp-blue?style=flat-square)](https://theflyingjay.github.io/linuxscp/)
@@ -28,30 +31,36 @@ can manage root-owned files, and every transfer is **resumable**.
 
 ## Install
 
-No GitHub account or command line needed on Debian, Ubuntu, Linux Mint, Pop!_OS and
-other Debian-based distributions:
+Download the file for your system, then run the command next to it in the folder you
+downloaded it to. Every link is the newest release.
 
-1. **Download** the package for your computer:
-   [x86-64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_amd64.deb)
-   (most desktops and laptops) or
-   [ARM64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_arm64.deb)
-   (Raspberry Pi and ARM laptops). Not sure? It's almost certainly x86-64.
-2. **Open** the downloaded `.deb` file — double-clicking it in your file manager opens the
-   software installer; click *Install*. Or from a terminal:
+| Your system | Download | Install it |
+| --- | --- | --- |
+| **Debian, Ubuntu, Linux Mint, Pop!_OS**<br>Debian 13, Ubuntu 24.04, Mint 22, or newer | [x86-64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_amd64.deb) · [ARM64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_arm64.deb) | `sudo apt install ./linuxscp_amd64.deb` |
+| **Fedora, RHEL 10, AlmaLinux 10, Rocky Linux 10**<br>Fedora 40 or newer | [x86-64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_x86_64.rpm) · [ARM64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_aarch64.rpm) | `sudo dnf install ./linuxscp_x86_64.rpm` |
+| **openSUSE Tumbleweed** | [x86-64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_x86_64.rpm) · [ARM64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_aarch64.rpm) | `sudo zypper install --allow-unsigned-rpm ./linuxscp_x86_64.rpm` |
+| **Arch Linux, Manjaro, EndeavourOS** | [x86-64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_x86_64.pkg.tar.zst) | `sudo pacman -U ./linuxscp_x86_64.pkg.tar.zst` |
+| **Any other Linux**<br>the [Flatpak](#flatpak), with a few differences | [x86-64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_x86_64.flatpak) · [ARM64](https://github.com/theflyingjay/linuxscp/releases/latest/download/linuxscp_aarch64.flatpak) | `flatpak install --user ./linuxscp_x86_64.flatpak` |
 
-   ```bash
-   sudo apt install ~/Downloads/linuxscp_amd64.deb
-   ```
+- **x86-64 or ARM64?** Almost every desktop and laptop is x86-64. ARM64 is for the
+  Raspberry Pi and ARM laptops. The commands name the x86-64 file, so use the name of the
+  file you downloaded.
+- **No command line needed on Debian and Ubuntu:** double-clicking the downloaded `.deb`
+  opens the software installer; click *Install*.
+- **Then** launch LinuxSCP from your applications menu. Updates arrive the same way:
+  download the new file and install it over the old one.
+- **Wrong file?** Nothing breaks. The package manager checks what the package needs
+  (GTK4 ≥ 4.12, libadwaita ≥ 1.5, glibc ≥ 2.39) and refuses rather than half-installing.
+  On an older system, use the Flatpak.
+- The `.rpm` is not signed, which is what `--allow-unsigned-rpm` tells `zypper`.
 
-3. **Launch** LinuxSCP from your applications menu. Updates arrive the same way: download
-   the new `.deb` and install it over the old one.
-
-The packages work on Debian 13 "Trixie", Ubuntu 24.04 LTS and newer (anything with
-GTK4 ≥ 4.12 and libadwaita ≥ 1.5). Every release also carries SHA-256 checksums on the
+Before a release is published, every package is installed and started on Debian 13,
+Ubuntu 24.04, Fedora, AlmaLinux 10, openSUSE Tumbleweed and Arch Linux, and the Flatpak on
+x86-64 and ARM64. Each release also carries the files under names with the version in
+them, and their SHA-256 checksums, on the
 [releases page](https://github.com/theflyingjay/linuxscp/releases).
 
-On other distributions, install the [Flatpak](#flatpak) or
-[build from source](#building-from-source).
+You can also [build from source](#building-from-source).
 
 ## Features
 
@@ -307,9 +316,19 @@ penguin icon and "LinuxSCP" launcher show up in the app grid immediately.
 ## Flatpak
 
 The Flatpak is the same app in a sandbox, for distributions that have no package of
-their own above. It brings its own `ssh` (the one in the GNOME runtime) and is allowed
-to see your home folder, your ssh agent, the network, and your desktop's keyring and
-sound. Nothing else of your system: it cannot run the programs installed there.
+their own [above](#install). Download the file from there and install it for your user:
+
+```bash
+flatpak install --user ./linuxscp_x86_64.flatpak
+```
+
+`flatpak` fetches the GNOME runtime the app needs from Flathub, and offers to set Flathub
+up if it is not yet. To update, install the newer file the same way. To remove it:
+`flatpak uninstall io.github.theflyingjay.LinuxSCP`.
+
+It brings its own `ssh` (the one in the GNOME runtime) and is allowed to see your home
+folder, your ssh agent, the network, and your desktop's keyring and sound. Nothing else
+of your system: it cannot run the programs installed there.
 
 Your `~/.ssh` is used as it is: `config` with its aliases, `ProxyJump` and
 `IdentityFile`, your keys, and `known_hosts`. Keys held by your ssh agent work, and so
