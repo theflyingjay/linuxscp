@@ -43,6 +43,17 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.8.0" date="2026-12-06">
+      <description>
+        <ul>
+          <li>CI: a time limit for the build and test job (#43)</li>
+          <li>Releases carry every package, and are published only when complete (#42)</li>
+          <li>A Flatpak that is built and started in CI, without the permission to leave its sandbox (#41)</li>
+          <li>RPM and pacman packages, and every package installed and started in CI (#40)</li>
+          <li>One layout for every package, and a self-check for an installed copy (#39)</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-12-05">
       <description>
         <ul>
