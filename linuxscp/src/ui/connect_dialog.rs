@@ -44,6 +44,31 @@ pub struct SiteManagerHandlers {
     pub spec_for_site: Box<dyn Fn(String) -> Option<ConnectSpec>>,
 }
 
+/// The one choice a Site Manager is opened for: what to connect to.
+///
+/// Choosing closes the dialog, which takes a moment: it stays on screen
+/// while its closing animation runs, shrinking towards its centre. A click
+/// in that time can still reach a list in it. GTK sends a click to the
+/// widget it last found under the pointer, and looks again only once the
+/// pointer has moved. Nor does it take the click for the second of a
+/// double-click, because the list has moved under the pointer. So a quick
+/// second click chose again: the same host a second time, or the row that
+/// had moved under the pointer, which in the upper half of the dialog is
+/// the host above. Each choice started a connection of its own, and the
+/// pane ended up with whichever was ready last.
+///
+/// So every way of connecting from the dialog claims the choice first, and
+/// only the first to claim it connects.
+#[derive(Clone, Default)]
+struct Choice(Rc<Cell<bool>>);
+
+impl Choice {
+    /// Claim the choice. True for the first caller, false from then on.
+    fn claim(&self) -> bool {
+        !self.0.replace(true)
+    }
+}
+
 /// What a rebuild of the site tree leaves selected.
 enum Reselect {
     /// Nothing. An unsaved draft goes with the old rows.
@@ -97,6 +122,9 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
     let query = Rc::new(RefCell::new(String::new()));
     // Suppresses the selection handler during programmatic store updates.
     let syncing = Rc::new(Cell::new(false));
+    // Shared by everything that connects: the host list, the site list and
+    // the Connect button.
+    let choice = Choice::default();
 
     // --- Top strip: one search box filtering hosts, folders, and sites ---
     let search = gtk::SearchEntry::builder()
@@ -108,7 +136,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
     search.set_margin_end(12);
 
     // --- Left column: ~/.ssh/config hosts (full height, editable) --------
-    let hosts_col = build_hosts_column(&dialog, &handlers, &query);
+    let hosts_col = build_hosts_column(&dialog, &handlers, &query, &choice);
 
     // --- Middle column: saved sites tree with actions ---------------------
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -546,6 +574,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
     {
         let handlers = handlers.clone();
         let dialog = dialog.clone();
+        let choice = choice.clone();
         list_view.connect_activate(move |list, position| {
             let node = list
                 .model()
@@ -555,6 +584,9 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
                 .filter(|node| !node.is_folder())
                 .and_then(|node| (handlers.spec_for_site)(node.id()));
             if let Some(spec) = spec {
+                if !choice.claim() {
+                    return;
+                }
                 dialog.close();
                 (handlers.connect)(spec);
             }
@@ -623,10 +655,14 @@ pub fn show(parent: &impl IsA<gtk::Widget>, handlers: SiteManagerHandlers) {
         let handlers = handlers.clone();
         let dialog = dialog.clone();
         let form = form.clone();
+        let choice = choice.clone();
         connect_btn.connect_clicked(move |_| {
             let Some((site, _secret)) = form.collect() else {
                 return;
             };
+            if !choice.claim() {
+                return;
+            }
             let mut spec = site.to_spec();
             let typed = form.secret_text();
             if !typed.is_empty() {
@@ -830,6 +866,7 @@ fn build_hosts_column(
     dialog: &adw::Dialog,
     handlers: &Rc<SiteManagerHandlers>,
     query: &Rc<RefCell<String>>,
+    choice: &Choice,
 ) -> HostsColumn {
     let heading = gtk::Label::new(Some(&tr!("Hosts from ~/.ssh/config")));
     heading.set_xalign(0.0);
@@ -864,10 +901,16 @@ fn build_hosts_column(
         let hosts = hosts.clone();
         let dialog = dialog.clone();
         let handlers = handlers.clone();
+        let choice = choice.clone();
         list.connect_row_activated(move |_, row| {
             let Some(host) = hosts.borrow().get(row.index() as usize).cloned() else {
                 return;
             };
+            // A single click connects here, so a double-click is two
+            // choices; the second one is turned away.
+            if !choice.claim() {
+                return;
+            }
             dialog.close();
             (handlers.connect_host)(host.alias);
         });
@@ -985,5 +1028,35 @@ fn populate_store(store: &gio::ListStore, nodes: &[TreeNode]) {
     store.remove_all();
     for node in nodes {
         store.append(node);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Choice;
+
+    #[test]
+    fn a_site_manager_connects_once() {
+        // Each way of connecting holds its own handle on the one choice.
+        let hosts_list = Choice::default();
+        let sites_list = hosts_list.clone();
+        let connect_button = hosts_list.clone();
+
+        // The first click of a double-click on a host.
+        assert!(hosts_list.claim());
+        // The second, on whichever row is under the pointer by then, and
+        // anything else that is clicked while the dialog closes.
+        assert!(!hosts_list.claim());
+        assert!(!sites_list.claim());
+        assert!(!connect_button.claim());
+    }
+
+    #[test]
+    fn the_next_site_manager_chooses_afresh() {
+        let first = Choice::default();
+        assert!(first.claim());
+
+        let second = Choice::default();
+        assert!(second.claim());
     }
 }
