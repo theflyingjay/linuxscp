@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="230" height="20" role="img" aria-label="website: theflyingjay.github.io/linuxscp">
+  <title>website: theflyingjay.github.io/linuxscp</title>
+  <g shape-rendering="crispEdges">
+    <rect width="53" height="20" fill="#555"/>
+    <rect x="53" width="177" height="20" fill="#007ec6"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
+    <text transform="scale(.1)" x="275" y="140" textLength="430">website</text>
+    <text transform="scale(.1)" x="1405" y="140" textLength="1670">theflyingjay.github.io/linuxscp</text>
+  </g>
+</svg>
