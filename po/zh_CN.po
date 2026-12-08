@@ -76,19 +76,19 @@ msgstr "需要认证"
 
 #: linuxscp/src/app.rs
 msgid "Bookmark this folder"
-msgstr ""
+msgstr "为此文件夹添加书签"
 
 #: linuxscp/src/ui/pane.rs
 msgid "Bookmarks (Ctrl+D)"
-msgstr ""
+msgstr "书签 (Ctrl+D)"
 
 #: linuxscp/src/app.rs
 msgid "Bookmarks are for local folders"
-msgstr ""
+msgstr "书签仅适用于本地文件夹"
 
 #: linuxscp/src/app.rs
 msgid "Bookmarks for local folders"
-msgstr ""
+msgstr "本地文件夹的书签"
 
 #: linuxscp/src/ui/properties.rs
 msgid "Calculate"
@@ -147,11 +147,11 @@ msgstr "已更改 {}"
 
 #: linuxscp/src/ui/config_editor.rs
 msgid "Changes to ~/.ssh/config that were not saved will be lost."
-msgstr "对 ~/.ssh/config 的未保存更改将会丢失。"
+msgstr "~/.ssh/config 中未保存的更改将会丢失。"
 
 #: linuxscp/src/app.rs
 msgid "Choose a folder…"
-msgstr ""
+msgstr "选择文件夹…"
 
 #: linuxscp/src/ui/queue.rs
 msgid "Clear Finished"
@@ -451,7 +451,7 @@ msgstr "主目录"
 
 #: linuxscp/src/app.rs
 msgid "Home folder"
-msgstr ""
+msgstr "主目录"
 
 #: linuxscp/src/ui/site_editor.rs
 msgid "Host"
@@ -537,7 +537,7 @@ msgstr "本地"
 
 #: linuxscp/src/app.rs
 msgid "Local Files"
-msgstr ""
+msgstr "本地文件"
 
 #: linuxscp/src/ui/properties.rs
 msgid "Location"
@@ -647,7 +647,7 @@ msgstr "未选择站点"
 
 #: linuxscp/src/app.rs
 msgid "No bookmarks yet"
-msgstr ""
+msgstr "还没有书签"
 
 #: linuxscp/src/ui/edit.rs
 msgid "No default text editor is configured"
@@ -881,7 +881,7 @@ msgstr "移除"
 
 #: linuxscp/src/app.rs
 msgid "Remove bookmark"
-msgstr ""
+msgstr "移除书签"
 
 #: linuxscp/src/ui/queue.rs
 msgid "Removed {}"
@@ -977,7 +977,7 @@ msgstr "选择私钥"
 
 #: linuxscp/src/app.rs
 msgid "Select start folder"
-msgstr ""
+msgstr "选择起始文件夹"
 
 #: linuxscp/src/ui/site_editor.rs
 msgid "Session"
@@ -1045,7 +1045,7 @@ msgstr "源和目标为同一目录"
 
 #: linuxscp/src/app.rs
 msgid "Start folder"
-msgstr ""
+msgstr "起始文件夹"
 
 #: linuxscp/src/ui/properties.rs
 msgid "Sticky bit"
@@ -1134,7 +1134,7 @@ msgstr "上传"
 
 #: linuxscp/src/app.rs
 msgid "Use the home folder"
-msgstr ""
+msgstr "使用主目录"
 
 #: linuxscp/src/ui/site_editor.rs
 msgid "Username"
@@ -1150,7 +1150,7 @@ msgstr "等待应答…"
 
 #: linuxscp/src/app.rs
 msgid "Where local panes open in new tabs and after a disconnect"
-msgstr ""
+msgstr "本地窗格在新标签页中及断开连接后打开的位置"
 
 #: linuxscp/src/ui/prompts.rs
 msgid "Yes"
@@ -1444,7 +1444,7 @@ msgstr "远程 shell 未能启动（{}）"
 
 #: linuxscp/src/remote/scp/wire.rs
 msgid "the server has no scp command, which the SCP protocol relies on"
-msgstr "服务器上没有 scp 命令，而 SCP 协议需要它"
+msgstr "服务器上没有 scp 命令，而 SCP 协议依赖该命令"
 
 #: linuxscp/src/remote/scp/channel.rs
 msgid ""
@@ -1454,7 +1454,7 @@ msgstr "服务器一次只运行一个远程 shell，无法在它的两个文件
 
 #: linuxscp/src/remote/scp/channel.rs
 msgid "the server sent more than this program can make sense of"
-msgstr "服务器发来的数据超出了本程序的处理范围"
+msgstr "服务器发送了本程序无法理解的内容"
 
 #: linuxscp/src/remote/scp/channel.rs
 msgid "the server stopped responding"
@@ -1534,7 +1534,7 @@ msgstr "{} 字节"
 
 #: linuxscp/src/ui/pane.rs
 msgid "{} could not be opened; showing {} instead"
-msgstr ""
+msgstr "无法打开 {}；改为显示 {}"
 
 #: linuxscp/src/ssh/mux.rs
 msgid "{} did not finish logging in within {} seconds"
