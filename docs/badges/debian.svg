@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="190.75" height="28" role="img" aria-label="Debian / Ubuntu: .deb">
+  <title>Debian / Ubuntu: .deb</title>
+  <g shape-rendering="crispEdges">
+    <rect width="135.75" height="28" fill="#555"/>
+    <rect x="135.75" width="55" height="28" fill="#2ea44f"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="100">
+    <text transform="scale(.1)" x="678.75" y="175" textLength="1117.5">DEBIAN / UBUNTU</text>
+    <text transform="scale(.1)" x="1632.5" y="175" textLength="310" font-weight="bold">.DEB</text>
+  </g>
+</svg>

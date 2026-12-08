@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="156" height="20" role="img" aria-label="latest release: what's new">
+  <title>latest release: what's new</title>
+  <g shape-rendering="crispEdges">
+    <rect width="85" height="20" fill="#555"/>
+    <rect x="85" width="71" height="20" fill="#ea7233"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
+    <text transform="scale(.1)" x="435" y="140" textLength="750">latest release</text>
+    <text transform="scale(.1)" x="1195" y="140" textLength="610">what's new</text>
+  </g>
+</svg>

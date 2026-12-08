@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="173" height="28" role="img" aria-label="Any Linux: Flatpak">
+  <title>Any Linux: Flatpak</title>
+  <g shape-rendering="crispEdges">
+    <rect width="90.25" height="28" fill="#555"/>
+    <rect x="90.25" width="82.75" height="28" fill="#2ea44f"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="100">
+    <text transform="scale(.1)" x="451.25" y="175" textLength="662.5">ANY LINUX</text>
+    <text transform="scale(.1)" x="1316.25" y="175" textLength="587.5" font-weight="bold">FLATPAK</text>
+  </g>
+</svg>

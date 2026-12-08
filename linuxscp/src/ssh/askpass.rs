@@ -6,6 +6,7 @@
 //! [`Event::Prompt`] and relay the answer back.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
@@ -38,10 +39,9 @@ impl AskpassServer {
         let dir = socket_dir();
         std::fs::create_dir_all(&dir).context(tr!("creating askpass socket dir"))?;
 
-        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let sock_path = dir.join(format!("askpass-{}-{n}.sock", std::process::id()));
-        let listener = UnixListener::bind(&sock_path).context(tr!("binding askpass socket"))?;
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let (sock_path, listener) =
+            bind_unused(&dir, &COUNTER).context(tr!("binding askpass socket"))?;
 
         let preset: Preset = Arc::new(Mutex::new(preset));
         let cancel = CancellationToken::new();
@@ -105,6 +105,28 @@ impl Drop for AskpassServer {
     fn drop(&mut self) {
         self.cancel.cancel();
         let _ = std::fs::remove_file(&self.sock_path);
+    }
+}
+
+/// Bind a socket in `dir` under a name that nothing has yet:
+/// `askpass-<pid>-<n>.sock`, for the next `n` from `counter` that is free.
+///
+/// The pid in the name does not make the name ours alone. A process that is
+/// killed, or that ends with a session still connected, leaves its sockets
+/// behind, and a later process can have the same pid. In a Flatpak every
+/// run of the app does: it is always process 2 there, and the directory
+/// outlives it. Binding to a name that is taken fails, which used to fail
+/// the connection attempt. So such a name is passed over, and what is
+/// there is left alone, whether or not anything still listens on it.
+fn bind_unused(dir: &Path, counter: &AtomicU64) -> std::io::Result<(PathBuf, UnixListener)> {
+    loop {
+        let n = counter.fetch_add(1, Ordering::Relaxed);
+        let path = dir.join(format!("askpass-{}-{n}.sock", std::process::id()));
+        match UnixListener::bind(&path) {
+            Ok(listener) => return Ok((path, listener)),
+            Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => {}
+            Err(err) => return Err(err),
+        }
     }
 }
 
@@ -316,6 +338,48 @@ mod tests {
         assert!(!stale_askpass.exists() && !stale_mux.exists());
         assert!(live_askpass.exists() && live_mux.exists());
         assert!(other.exists() && unnumbered.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What a second run of the app finds in a Flatpak, where it has the
+    /// same pid as the first and the directory is still there.
+    #[tokio::test]
+    async fn a_socket_name_that_is_taken_is_passed_over() {
+        use std::os::unix::net::{UnixListener as StdListener, UnixStream as StdStream};
+
+        let pid = std::process::id();
+        // A short name: the path of a socket has to fit in about 100 bytes.
+        let dir = std::env::temp_dir().join(format!("lscp-ask-{pid}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = |n: u32| dir.join(format!("askpass-{pid}-{n}.sock"));
+
+        // Left behind by a run that ended with a session connected: the
+        // file is there, and nothing listens on it.
+        drop(StdListener::bind(name(0)).unwrap());
+        assert!(name(0).exists());
+        assert!(StdStream::connect(name(0)).is_err());
+        // In use right now: the same app in another sandbox.
+        let in_use = StdListener::bind(name(1)).unwrap();
+
+        let counter = AtomicU64::new(0);
+        let (path, _listener) = bind_unused(&dir, &counter).unwrap();
+        assert_eq!(path, name(2));
+        // What was there is still there, and still answers if it did.
+        assert!(name(0).exists());
+        assert!(StdStream::connect(name(1)).is_ok());
+        drop(in_use);
+
+        // The next attempt carries on after it.
+        let (next, _listener) = bind_unused(&dir, &counter).unwrap();
+        assert_eq!(next, name(3));
+
+        // Anything else that keeps a socket from being made is an error,
+        // not something to try again.
+        let nowhere = dir.join("not-there");
+        let err = bind_unused(&nowhere, &counter).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

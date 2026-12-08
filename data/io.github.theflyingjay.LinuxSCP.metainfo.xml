@@ -43,6 +43,16 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.8.1" date="2026-12-07">
+      <description>
+        <ul>
+          <li>Fix connecting in the Flatpak after the app was closed with a connection open (#48)</li>
+          <li>Fix a second click on the closing Site Manager starting another connection (#47)</li>
+          <li>LinuxSCP as a Mac app (beta), built and checked on a Mac for every change (#45)</li>
+          <li>A download for each Linux family on the website and in the README (#44)</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.8.0" date="2026-12-06">
       <description>
         <ul>
