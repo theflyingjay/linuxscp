@@ -8,14 +8,25 @@
 
 Free and open source. Built for people switching from Windows to Linux.
 
-[![Debian and Ubuntu: .deb](https://img.shields.io/badge/Debian%20%2F%20Ubuntu-.deb-2ea44f?style=for-the-badge&logo=debian&logoColor=white)](#install)
-[![Fedora and RHEL: .rpm](https://img.shields.io/badge/Fedora%20%2F%20RHEL-.rpm-2ea44f?style=for-the-badge&logo=fedora&logoColor=white)](#install)
-[![openSUSE: .rpm](https://img.shields.io/badge/openSUSE-.rpm-2ea44f?style=for-the-badge&logo=opensuse&logoColor=white)](#install)
-[![Arch Linux: package](https://img.shields.io/badge/Arch-package-2ea44f?style=for-the-badge&logo=archlinux&logoColor=white)](#install)
-[![Any other Linux: Flatpak](https://img.shields.io/badge/Any%20Linux-Flatpak-2ea44f?style=for-the-badge&logo=flatpak&logoColor=white)](#install)
+<!--
+The badges are files in docs/badges, not images from a badge service such as
+shields.io. GitHub fetches an image from another site through a proxy that gives
+up after about four seconds, and then shows the image's alt text as a link in
+its place. Files in this repository do not go through that proxy.
 
-[![Latest release](https://img.shields.io/github/v/release/theflyingjay/linuxscp?style=flat-square&label=latest%20release)](https://github.com/theflyingjay/linuxscp/releases/latest)
-[![Website](https://img.shields.io/badge/website-theflyingjay.github.io%2Flinuxscp-blue?style=flat-square)](https://theflyingjay.github.io/linuxscp/)
+Each started as a badge from img.shields.io (style for-the-badge or flat-square,
+no logo), saved to a file. The widths in a file belong to its text, so a badge
+with other text is made the same way, not by editing one of these.
+-->
+
+[![Debian and Ubuntu: .deb](docs/badges/debian.svg)](#install)
+[![Fedora and RHEL: .rpm](docs/badges/fedora.svg)](#install)
+[![openSUSE: .rpm](docs/badges/opensuse.svg)](#install)
+[![Arch Linux: package](docs/badges/arch.svg)](#install)
+[![Any other Linux: Flatpak](docs/badges/flatpak.svg)](#install)
+
+[![Latest release](docs/badges/latest-release.svg)](https://github.com/theflyingjay/linuxscp/releases/latest)
+[![Website](docs/badges/website.svg)](https://theflyingjay.github.io/linuxscp/)
 
 </div>
 
