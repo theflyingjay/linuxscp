@@ -13,5 +13,7 @@ pub mod queue;
 pub mod site_editor;
 pub mod splash;
 pub mod tab_strip;
+#[cfg(not(target_os = "macos"))]
+pub mod terminal;
 pub mod tree_node;
 pub mod workspace;

@@ -1661,3 +1661,15 @@ msgstr[0] "个结果"
 # ---- Language picker / About ----
 #~ msgid "Applies immediately; open sessions are closed"
 #~ msgstr "立即生效；打开的会话将被关闭"
+
+#: linuxscp/src/ui/terminal.rs
+msgid "Hide terminal"
+msgstr "收起终端"
+
+#: linuxscp/src/ui/terminal.rs
+msgid "Process exited ({})"
+msgstr "进程已结束（{}）"
+
+#: linuxscp/src/ui/terminal.rs
+msgid "Terminal — {}"
+msgstr "终端 — {}"

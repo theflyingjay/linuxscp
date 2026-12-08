@@ -15,6 +15,8 @@ use crate::ui::properties;
 use crate::ui::queue::QueueView;
 use crate::ui::site_editor::SecretUpdate;
 use crate::ui::tab_strip::TabStrip;
+#[cfg(not(target_os = "macos"))]
+use crate::ui::terminal::TerminalPane;
 use crate::ui::workspace::Workspace;
 use linuxscp::i18n;
 use linuxscp::runtime::runtime;
@@ -79,6 +81,9 @@ pub struct App {
     /// handlers stay wired for the life of the window.
     _tab_strip: Rc<TabStrip>,
     workspaces: RefCell<Vec<Rc<Workspace>>>,
+    /// The embedded terminal, docked under the panes (Linux only).
+    #[cfg(not(target_os = "macos"))]
+    terminal: Rc<TerminalPane>,
     /// Window-wide "show hidden files" state, applied to every pane.
     hidden: Cell<bool>,
     /// Header toggle mirroring [`Self::hidden`] so the keyboard shortcut and
@@ -111,8 +116,9 @@ impl App {
         hidden_btn.set_tooltip_text(Some(&tr!("Show hidden files (Ctrl+H)")));
         header.pack_end(&hidden_btn);
 
-        // A Flatpak has no terminal emulator to open (see `sandbox`).
-        let can_open_terminal = !linuxscp::sandbox::is_flatpak();
+        // The embedded terminal needs no external emulator, so it is
+        // offered in a Flatpak too. macOS still launches the system one.
+        let can_open_terminal = true;
 
         let menu = gtk::gio::Menu::new();
         if can_open_terminal {
@@ -147,9 +153,30 @@ impl App {
         // split. Only the panes resize with the window; the queue keeps the
         // height it was given. It is always shown, so finished jobs stay on
         // record until the user clears them.
-        let content = gtk::Paned::builder()
+        // The terminal sits between the panes and the transfer queue, so
+        // all three splits can be dragged on their own.
+        #[cfg(not(target_os = "macos"))]
+        let terminal = Rc::new(TerminalPane::new());
+        #[cfg(not(target_os = "macos"))]
+        terminal.root.set_visible(false);
+
+        #[cfg(not(target_os = "macos"))]
+        let top: gtk::Widget = gtk::Paned::builder()
             .orientation(gtk::Orientation::Vertical)
             .start_child(&tabs)
+            .end_child(&terminal.root)
+            .resize_start_child(true)
+            .resize_end_child(false)
+            .shrink_start_child(false)
+            .shrink_end_child(true)
+            .build()
+            .upcast();
+        #[cfg(target_os = "macos")]
+        let top: gtk::Widget = tabs.clone().upcast();
+
+        let content = gtk::Paned::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .start_child(&top)
             .end_child(&queue.root)
             .resize_start_child(true)
             .resize_end_child(false)
@@ -188,6 +215,8 @@ impl App {
             tabs,
             _tab_strip: tab_strip.clone(),
             workspaces: RefCell::new(Vec::new()),
+            #[cfg(not(target_os = "macos"))]
+            terminal,
             hidden: Cell::new(hidden),
             hidden_btn: hidden_btn.clone(),
             left_width: Cell::new(left_width),
@@ -1314,9 +1343,32 @@ impl App {
     fn open_terminal(self: &Rc<Self>) {
         let pane = self.active_pane();
         let dir = pane.current_dir();
+        #[cfg(target_os = "macos")]
         let terminal = self.settings.borrow().terminal.clone();
-        let result = match pane.backend() {
-            Backend::Local => spawn_terminal(terminal.as_deref(), Some(&dir), None),
+
+        // An embedded terminal that is already running is just brought
+        // forward; the shell keeps its history and working directory.
+        #[cfg(not(target_os = "macos"))]
+        if self.terminal.is_open() && self.terminal.is_running() {
+            self.terminal.focus();
+            return;
+        }
+
+        match pane.backend() {
+            Backend::Local => {
+                #[cfg(not(target_os = "macos"))]
+                {
+                    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+                    let argv = vec![shell];
+                    let title = tr!("Terminal — {}", dir);
+                    self.terminal
+                        .show_for(&title, &argv, Some(std::path::Path::new(&dir)));
+                }
+                #[cfg(target_os = "macos")]
+                if let Err(err) = spawn_terminal(terminal.as_deref(), Some(&dir), None) {
+                    self.toast(&tr!("Could not open terminal: {}", err));
+                }
+            }
             Backend::Remote(id) => {
                 let Some(spec) = self.session_specs.borrow().get(&id).cloned() else {
                     self.toast(&tr!("Session is closed"));
@@ -1325,15 +1377,21 @@ impl App {
                 // Elevated (sudo/su) sessions open the terminal as the login
                 // user; if the directory is root-only the remote cd fails
                 // quietly and the shell starts in the home directory.
-                spawn_terminal(
+                #[cfg(not(target_os = "macos"))]
+                {
+                    let argv = ssh::terminal::command(&spec, &dir);
+                    let title = format!("{} — {}", spec.host, dir);
+                    self.terminal.show_for(&title, &argv, None);
+                }
+                #[cfg(target_os = "macos")]
+                if let Err(err) = spawn_terminal(
                     terminal.as_deref(),
                     None,
                     Some(ssh::terminal::command(&spec, &dir)),
-                )
+                ) {
+                    self.toast(&tr!("Could not open terminal: {}", err));
+                }
             }
-        };
-        if let Err(err) = result {
-            self.toast(&tr!("Could not open terminal: {}", err));
         }
     }
 
@@ -2087,6 +2145,7 @@ fn command_file(argv: &[String]) -> std::io::Result<std::path::PathBuf> {
 /// Launch a terminal emulator, optionally in a working directory or running
 /// a command (full argv). Tries a configured terminal first, then common ones.
 #[cfg(not(target_os = "macos"))]
+#[allow(dead_code)] // kept as the external-emulator fallback; Linux uses the embedded pane
 fn spawn_terminal(
     configured: Option<&str>,
     workdir: Option<&str>,
