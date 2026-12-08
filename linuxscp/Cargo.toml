@@ -57,6 +57,9 @@ uuid = { version = "1.23.4", features = ["v4"] }
 # ships with every GNOME desktop and the Flatpak runtime.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 libsecret = "0.8"
+# The embedded terminal pane (src/ui/terminal.rs). VTE is a GTK4 widget, so
+# it is Linux-only; macOS keeps the external terminal emulator.
+vte4 = "0.9"
 
 # On macOS: the login keychain.
 [target.'cfg(target_os = "macos")'.dependencies]

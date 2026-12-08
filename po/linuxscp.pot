@@ -431,6 +431,10 @@ msgstr ""
 msgid "Group"
 msgstr ""
 
+#: linuxscp/src/ui/terminal.rs
+msgid "Hide terminal"
+msgstr ""
+
 #: linuxscp/src/ui/pane.rs
 msgid "Home directory"
 msgstr ""
@@ -795,6 +799,10 @@ msgstr ""
 msgid "Previous session"
 msgstr ""
 
+#: linuxscp/src/ui/terminal.rs
+msgid "Process exited ({})"
+msgstr ""
+
 #: linuxscp/src/app.rs
 msgid "Properties"
 msgstr ""
@@ -1045,6 +1053,10 @@ msgstr ""
 
 #: linuxscp/src/app.rs
 msgid "Tabs"
+msgstr ""
+
+#: linuxscp/src/app.rs
+msgid "Terminal — {}"
 msgstr ""
 
 #: linuxscp/src/ui/edit.rs
