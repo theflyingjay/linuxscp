@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="172" height="28" role="img" aria-label="macOS (beta): .dmg">
+  <title>macOS (beta): .dmg</title>
+  <g shape-rendering="crispEdges">
+    <rect width="114" height="28" fill="#555"/>
+    <rect x="114" width="58" height="28" fill="#2ea44f"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="100">
+    <text transform="scale(.1)" x="570" y="175" textLength="900">MACOS (BETA)</text>
+    <text transform="scale(.1)" x="1430" y="175" textLength="340" font-weight="bold">.DMG</text>
+  </g>
+</svg>

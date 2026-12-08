@@ -469,6 +469,20 @@
       </p>
     </div>
 
+    <div class="family" id="get-mac" data-family="mac" data-label="macOS (beta)">
+      <h3>macOS (beta), on Apple Silicon</h3>
+      <div class="btns dl">
+        <a class="btn primary" href="https://github.com/theflyingjay/linuxscp/releases/latest/download/LinuxSCP_arm64.dmg">Download for Apple Silicon</a>
+      </div>
+      <p class="muted">
+        Open the disk image and drag LinuxSCP to Applications. Needs macOS 15 or newer on a Mac
+        with Apple Silicon; everything else is inside the app. Beta, literally: it is built and
+        put through a scripted session on a Mac before every release, and nobody has used it
+        by hand yet. <a href="https://github.com/theflyingjay/linuxscp#macos-beta">What is
+        different on a Mac</a>.
+      </p>
+    </div>
+
     <p class="compat">
       Not sure about x86-64 or ARM64? Almost every desktop and laptop is x86-64; ARM64 is the
       Raspberry Pi and ARM laptops. Don't worry about getting it wrong: the package manager
@@ -478,7 +492,8 @@
     <p class="compat">
       <strong>How these are tested:</strong> before a release goes out, every package is
       installed and started on Debian 13, Ubuntu 24.04, Fedora, AlmaLinux 10, openSUSE
-      Tumbleweed and Arch Linux, and the Flatpak on x86-64 and ARM64. That part is automatic.
+      Tumbleweed and Arch Linux, and the Flatpak on x86-64 and ARM64; the Mac app is run
+      through a scripted session on a Mac. That part is automatic.
       The one I daily-drive myself is the x86-64 .deb on Debian 13 + GNOME, so if another one
       misbehaves, <a href="https://github.com/theflyingjay/linuxscp/issues">tell me</a>.
       Versioned files and checksums live on the
@@ -552,6 +567,7 @@ make deb                   <span class="c"># or make rpm, make pacman, make flat
   // package it names the distribution too.
   var ua = navigator.userAgent || '';
   var guesses = [
+    ['mac', /Macintosh|Mac OS X/i, 'a Mac'],
     ['deb', /Ubuntu|Debian|Linux Mint|Pop!_OS/i, 'Debian or Ubuntu'],
     ['rpm', /Fedora|Red Hat|AlmaLinux|Rocky/i, 'Fedora or RHEL'],
     ['suse', /SUSE/i, 'openSUSE'],
